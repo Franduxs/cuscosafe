@@ -419,6 +419,13 @@ void main() {
 
         expect(trackingService.lastCapturedAt, isNotNull);
 
+        ScaffoldMessenger.of(
+          tester.element(find.byType(TouristHomeScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ListView), const Offset(0, -350));
+        await tester.pumpAndSettle();
+
         await tester.ensureVisible(find.text('Llamar POLTUR'));
         await tester.tap(find.text('Llamar POLTUR'));
         await tester.pumpAndSettle();
@@ -592,6 +599,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('INC-001'), findsOneWidget);
+        await tester.drag(find.byType(ListView), const Offset(0, -300));
+        await tester.pumpAndSettle();
         expect(find.text('4. Marcar reincorporación'), findsOneWidget);
 
         await tester.ensureVisible(find.text('4. Marcar reincorporación'));
