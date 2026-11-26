@@ -420,6 +420,7 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
                   value: _availableTours.any((t) => t.id == _selectedTourId)
                       ? _selectedTourId
                       : _availableTours.first.id,
+                  isExpanded: true,
                   isDense: true,
                   decoration: InputDecoration(
                     labelText: 'Grupo / Tour',
@@ -568,14 +569,18 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Solicitudes SOS recibidas',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13.5,
-                  color: AppColors.textPrimary,
+              const Expanded(
+                child: Text(
+                  'Solicitudes SOS recibidas',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13.5,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '${_sosAlerts.length} total',
                 style: const TextStyle(
@@ -728,14 +733,18 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Turistas Monitoreados',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13.5,
-                  color: AppColors.textPrimary,
+              const Expanded(
+                child: Text(
+                  'Turistas Monitoreados',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13.5,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '${_tourists.length} participantes',
                 style: const TextStyle(
@@ -918,6 +927,7 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
               value: _tourists.any((t) => t.userId == _selectedIncidentTouristId)
                   ? _selectedIncidentTouristId
                   : _tourists.first.userId,
+              isExpanded: true,
               isDense: true,
               decoration: InputDecoration(
                 labelText: 'Turista separado',

@@ -323,7 +323,9 @@ void main() {
 
         final fakeBackend = _FakeBackend();
         final apiClient = fakeBackend.createClient();
-        final trackingService = LocationTrackingService();
+        final trackingService = LocationTrackingService(
+          positionResolver: () async => null,
+        );
         final syncDispatcher = SyncDispatcher(
           apiClient: apiClient,
           enableConnectivityListener: false,
@@ -373,7 +375,9 @@ void main() {
 
         final fakeBackend = _FakeBackend();
         final apiClient = fakeBackend.createClient();
-        final trackingService = LocationTrackingService();
+        final trackingService = LocationTrackingService(
+          positionResolver: () async => null,
+        );
         final syncDispatcher = SyncDispatcher(
           apiClient: apiClient,
           enableConnectivityListener: false,
@@ -581,6 +585,8 @@ void main() {
         expect(fakeBackend.sosStatus, 'atendida');
         expect(find.text('Atendida'), findsOneWidget);
 
+        await tester.drag(find.byType(ListView), const Offset(0, -450));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Registrar separación'));
         await tester.tap(find.text('Registrar separación'));
         await tester.pumpAndSettle();
@@ -672,6 +678,8 @@ void main() {
         await tester.tap(find.text('Finalizar acceso excepcional'));
         await tester.pumpAndSettle();
 
+        await tester.drag(find.byType(ListView), const Offset(0, 450));
+        await tester.pumpAndSettle();
         expect(
           find.text('Acceso a ubicaciones: BLOQUEADO POR DEFECTO'),
           findsOneWidget,

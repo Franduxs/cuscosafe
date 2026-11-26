@@ -611,6 +611,7 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
                   value: _defaultRoster.any((t) => t.id == _selectedTouristId)
                       ? _selectedTouristId
                       : _defaultRoster.first.id,
+                  isExpanded: true,
                   isDense: true,
                   decoration: InputDecoration(
                     labelText: 'Turista activo',

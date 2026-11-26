@@ -542,6 +542,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                   value: _availableTours.any((t) => t.id == _selectedTourId)
                       ? _selectedTourId
                       : _availableTours.first.id,
+                  isExpanded: true,
                   isDense: true,
                   decoration: InputDecoration(
                     labelText: 'Tour',
@@ -820,6 +821,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                 value: openIncidents.any((i) => i.id == _selectedIncidentId)
                     ? _selectedIncidentId
                     : null,
+                isExpanded: true,
                 isDense: true,
                 decoration: InputDecoration(
                   labelText: 'Vincular incidencia (opcional)',
