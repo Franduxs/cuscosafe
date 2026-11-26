@@ -87,7 +87,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create v1.0.0-apk CuscoSafe.apk \
-            --title "CuscoSafe v1.0.0 (Instalador Android APK Oficial)" \
-            --notes "Compilación oficial de la aplicación móvil CuscoSafe para EPG YUYARIY S.A.C. - Proyecto de Titulación SENATI CNIU-126." \
-            --clobber || true
+          NOTES="Compilación oficial de la aplicación móvil CuscoSafe para EPG YUYARIY S.A.C. - Proyecto de Titulación SENATI CNIU-126."
+          TITLE="CuscoSafe v1.0.0 (Instalador Android APK Oficial)"
+          if gh release view v1.0.0-apk >/dev/null 2>&1; then
+            gh release upload v1.0.0-apk CuscoSafe.apk --clobber
+            gh release edit v1.0.0-apk --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create v1.0.0-apk CuscoSafe.apk --title "$TITLE" --notes "$NOTES"
+          fi
