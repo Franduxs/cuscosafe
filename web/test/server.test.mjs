@@ -274,6 +274,15 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(okIndex.status, 200);
     const okIcon = await fetch(`${ctx.baseUrl}/cuscosafe/icons/icon-192.png`);
     assert.equal(okIcon.status, 200);
+    const okPwaJs = await fetch(`${ctx.baseUrl}/cuscosafe/pwa.js`);
+    assert.equal(okPwaJs.status, 200);
+    const okManifest = await fetch(`${ctx.baseUrl}/cuscosafe/manifest.json`);
+    assert.equal(okManifest.status, 200);
+    const manifestJson = await okManifest.json();
+    assert.equal(manifestJson.id, '/cuscosafe/');
+    assert.equal(manifestJson.display, 'standalone');
+    assert.ok(manifestJson.icons.some((icon) => icon.purpose === 'any'));
+    assert.ok(manifestJson.icons.some((icon) => icon.purpose === 'maskable'));
 
     // 6.3 availableTours en technician incluye tourName definido (sin undefined)
     const techRes = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);

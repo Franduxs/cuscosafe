@@ -1212,6 +1212,9 @@ function bindEvents() {
   document.getElementById('btn-close-agency')?.addEventListener('click', () => {
     closeModal('agency-info-modal');
   });
+  document.getElementById('btn-install-pwa-modal')?.addEventListener('click', () => {
+    window.CuscoSafePWA?.promptInstall();
+  });
 
   document.getElementById('network-badge')?.addEventListener('click', () => {
     updateNetworkUI();
@@ -1459,14 +1462,6 @@ function startTickers() {
       refreshState(true);
     }
   }, 8000);
-}
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=20261126-v10').catch((err) => {
-      console.warn('ServiceWorker error:', err);
-    });
-  });
 }
 
 window.addEventListener('DOMContentLoaded', () => {

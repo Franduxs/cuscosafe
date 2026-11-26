@@ -834,6 +834,7 @@ export function createAppServer(options = {}) {
   const PUBLIC_STATIC_FILES = new Set([
     'index.html',
     'app.js',
+    'pwa.js',
     'style.css',
     'manifest.json',
     'sw.js',

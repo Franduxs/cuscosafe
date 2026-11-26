@@ -1,25 +1,33 @@
 {
+  "id": "/cuscosafe/",
   "name": "CuscoSafe - EPG YUYARIY S.A.C.",
   "short_name": "CuscoSafe",
   "description": "Aplicación de apoyo para localización autorizada de turistas, solicitud SOS y control de horarios operativos de EPG YUYARIY S.A.C.",
+  "lang": "es-PE",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#28323D",
-  "theme_color": "#28323D",
+  "orientation": "any",
+  "background_color": "#F4F6F8",
+  "theme_color": "#1F2933",
   "icons": [
     {
       "src": "icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

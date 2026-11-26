@@ -150,10 +150,44 @@ def run_android_flow(p, base_url: str, console_errors: list, page_errors: list):
     page.goto(base_url, wait_until="domcontentloaded")
     page.wait_for_selector("#t-tourist-select option[value='T-A1']", state="attached")
 
-    # 1. Turista inicial + diseño limpio Android
+    # 1. Turista inicial + diseño limpio Android + banner PWA discreto
     assert page.locator("#t-consent-badge").inner_text().strip() == "No autorizado"
     assert page.locator("#btn-capture-now").is_disabled()
+    assert page.evaluate("Boolean(window.CuscoSafePWA && typeof window.CuscoSafePWA.promptInstall === 'function')")
+    # Simular beforeinstallprompt en Android Chrome para validar banner sin tapar bottom-nav ni efectos recargados
+    page.evaluate(
+        """() => {
+            const ev = new Event('beforeinstallprompt', { cancelable: true });
+            ev.prompt = () => Promise.resolve();
+            ev.userChoice = Promise.resolve({ outcome: 'dismissed', platform: 'web' });
+            window.dispatchEvent(ev);
+        }"""
+    )
+    page.wait_for_selector("#pwa-install-banner")
+    banner_check = page.evaluate(
+        """() => {
+            const b = document.getElementById('pwa-install-banner');
+            const nav = document.querySelector('.bottom-nav');
+            const bRect = b.getBoundingClientRect();
+            const nRect = nav.getBoundingClientRect();
+            const st = getComputedStyle(b);
+            return {
+                text: b.textContent,
+                aboveNav: bRect.bottom <= nRect.top + 1,
+                boxShadow: st.boxShadow,
+                bgImage: st.backgroundImage,
+                backdrop: st.backdropFilter || st.webkitBackdropFilter || 'none'
+            };
+        }"""
+    )
+    assert "Instalar app" in banner_check["text"]
+    assert banner_check["aboveNav"], f"Banner PWA tapa barra inferior: {banner_check}"
+    assert banner_check["boxShadow"] == "none"
+    assert banner_check["bgImage"] == "none"
+    assert banner_check["backdrop"] == "none"
     assert_clean_design(page, "android-turista-inicial")
+    page.locator("#pwa-install-close").click()
+    assert page.locator("#pwa-install-banner").count() == 0
 
     # Autorizar y capturar
     page.locator("#btn-consent-toggle").click()

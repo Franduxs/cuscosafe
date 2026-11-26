@@ -1,11 +1,13 @@
-const CACHE_NAME = 'cuscosafe-v10';
+const CACHE_NAME = 'cuscosafe-v11';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css',
   './app.js',
-  './style.css?v=20261126-v10',
-  './app.js?v=20261126-v10',
+  './pwa.js',
+  './style.css?v=20261126-v11',
+  './app.js?v=20261126-v11',
+  './pwa.js?v=20261126-v11',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -23,7 +25,12 @@ self.addEventListener('install', (event) => {
       });
     })
   );
-  self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.action === 'skipWaiting') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -36,9 +43,8 @@ self.addEventListener('activate', (event) => {
           }
         })
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {

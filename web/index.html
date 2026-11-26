@@ -15,7 +15,7 @@
 
   <!-- Leaflet 2D (OpenStreetMap) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=20261126-v10">
+  <link rel="stylesheet" href="style.css?v=20261126-v11">
 </head>
 <body>
   <!-- Header -->
@@ -443,7 +443,9 @@
       <p class="info-p">
         El GPS e internet pueden presentar interrupciones; el sistema no sustituye llamadas telefónicas, mensajería por WhatsApp ni la búsqueda presencial del equipo en campo.
       </p>
+      <p id="pwa-install-hint" class="muted-small hidden" style="margin-top: 8px; padding: 8px 10px; background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 8px;"></p>
       <div class="modal-actions" style="margin-top: 12px;">
+        <button type="button" id="btn-install-pwa-modal" class="btn btn-outline hidden">Instalar CuscoSafe como app</button>
         <button type="button" id="btn-demo-reset" class="btn btn-outline">Restablecer datos de demostración</button>
         <button type="button" id="btn-close-agency" class="btn btn-primary">Cerrar</button>
       </div>
@@ -475,6 +477,7 @@
   </nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=20261126-v10"></script>
+  <script src="pwa.js?v=20261126-v11"></script>
+  <script src="app.js?v=20261126-v11"></script>
 </body>
 </html>
