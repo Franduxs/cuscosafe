@@ -39,12 +39,13 @@ jobs:
 
           echo "Generando plataforma Android oficial..."
           flutter create . --platforms=android --org=com.yuyariy
+          rm -f test/widget_test.dart
 
           echo "Restaurando AndroidManifest con permisos completos e iconos oficiales..."
           cp /tmp/AndroidManifest_backup.xml android/app/src/main/AndroidManifest.xml || true
           mkdir -p android/app/src/main/res
           cp -r /tmp/res_backup/* android/app/src/main/res/ || true
-          
+
           # Actualizar Kotlin a 1.9.10 en settings.gradle y build.gradle
           if [ -f "android/settings.gradle" ]; then
             sed -i -E 's/org.jetbrains.kotlin.android" version "[^"]+"/org.jetbrains.kotlin.android" version "1.9.10"/g' android/settings.gradle || true
@@ -62,6 +63,12 @@ jobs:
 
       - name: Instalar dependencias Dart y Flutter
         run: flutter pub get
+
+      - name: Analizar código estático (flutter analyze)
+        run: flutter analyze
+
+      - name: Ejecutar suite de pruebas (flutter test)
+        run: flutter test
 
       - name: Compilar APK Release de Producción
         run: flutter build apk --release --no-tree-shake-icons

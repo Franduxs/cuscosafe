@@ -1,0 +1,240 @@
+import 'dart:convert';
+import 'dart:io';
+
+/// Función inyectable para interceptar llamadas HTTP en pruebas unitarias y de widget.
+typedef HttpJsonHandler = Future<Map<String, dynamic>> Function(
+  String method,
+  Uri uri,
+  Map<String, dynamic>? body,
+);
+
+/// Excepción controlada para respuestas HTTP de error o fallos de red.
+class CuscosafeApiException implements Exception {
+  final int? statusCode;
+  final String message;
+
+  const CuscosafeApiException({
+    this.statusCode,
+    required this.message,
+  });
+
+  @override
+  String toString() {
+    if (statusCode != null) {
+      return 'CuscosafeApiException($statusCode): $message';
+    }
+    return 'CuscosafeApiException: $message';
+  }
+}
+
+/// Cliente REST HTTP nativo (dart:io + dart:convert) para la API de CuscoSafe.
+class CuscosafeApiClient {
+  static const String defaultBaseUrl = 'https://franduxs-bot.xyz/cuscosafe/api';
+
+  final String baseUrl;
+  final HttpJsonHandler? _handler;
+  final Duration timeout;
+
+  CuscosafeApiClient({
+    String baseUrl = defaultBaseUrl,
+    HttpJsonHandler? handler,
+    this.timeout = const Duration(seconds: 8),
+  })  : baseUrl = baseUrl.endsWith('/')
+            ? baseUrl.substring(0, baseUrl.length - 1)
+            : baseUrl,
+        _handler = handler;
+
+  Uri _buildUri(String path, [Map<String, String>? queryParameters]) {
+    final String normalizedPath = path.startsWith('/') ? path : '/$path';
+    final Uri uri = Uri.parse('$baseUrl$normalizedPath');
+    if (queryParameters == null || queryParameters.isEmpty) {
+      return uri;
+    }
+    return uri.replace(queryParameters: queryParameters);
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, String>? queryParameters,
+    Map<String, dynamic>? body,
+  }) async {
+    final Uri uri = _buildUri(path, queryParameters);
+
+    if (_handler != null) {
+      return _handler!(method, uri, body);
+    }
+
+    final HttpClient client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final HttpClientRequest request = await client
+          .openUrl(method, uri)
+          .timeout(timeout);
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+
+      if (body != null) {
+        final List<int> encoded = utf8.encode(jsonEncode(body));
+        request.headers.contentType = ContentType.json;
+        request.add(encoded);
+      }
+
+      final HttpClientResponse response = await request.close().timeout(timeout);
+      final String rawBody = await utf8.decoder.bind(response).join().timeout(timeout);
+
+      Map<String, dynamic> decoded = <String, dynamic>{};
+      if (rawBody.trim().isNotEmpty) {
+        final dynamic jsonVal = jsonDecode(rawBody);
+        if (jsonVal is Map<String, dynamic>) {
+          decoded = jsonVal;
+        } else if (jsonVal is Map) {
+          decoded = Map<String, dynamic>.from(jsonVal);
+        }
+      }
+
+      if (response.statusCode >= 400) {
+        throw CuscosafeApiException(
+          statusCode: response.statusCode,
+          message: decoded['error']?.toString() ?? 'Error HTTP ${response.statusCode}',
+        );
+      }
+
+      return decoded;
+    } finally {
+      client.close(force: false);
+    }
+  }
+
+  /// GET /state?role=...&tourId=...&touristId=...
+  Future<Map<String, dynamic>> fetchState({
+    required String role,
+    String? tourId,
+    String? touristId,
+  }) {
+    final Map<String, String> query = <String, String>{'role': role};
+    if (tourId != null && tourId.isNotEmpty) {
+      query['tourId'] = tourId;
+    }
+    if (touristId != null && touristId.isNotEmpty) {
+      query['touristId'] = touristId;
+    }
+    return _request('GET', '/state', queryParameters: query);
+  }
+
+  /// POST /tourist/consent
+  Future<Map<String, dynamic>> setTouristConsent({
+    required String touristId,
+    required bool authorized,
+  }) {
+    return _request(
+      'POST',
+      '/tourist/consent',
+      body: <String, dynamic>{
+        'touristId': touristId,
+        'authorized': authorized,
+      },
+    );
+  }
+
+  /// POST /tourist/location
+  Future<Map<String, dynamic>> sendLocations({
+    required String touristId,
+    required List<Map<String, dynamic>> points,
+  }) {
+    return _request(
+      'POST',
+      '/tourist/location',
+      body: <String, dynamic>{
+        'touristId': touristId,
+        'points': points,
+      },
+    );
+  }
+
+  /// POST /sos
+  Future<Map<String, dynamic>> sendSos(Map<String, dynamic> payload) {
+    return _request('POST', '/sos', body: payload);
+  }
+
+  /// POST /sos/:sosId/attend
+  Future<Map<String, dynamic>> attendSos(
+    String sosId, {
+    String technicianName = 'Técnico',
+  }) {
+    return _request(
+      'POST',
+      '/sos/${Uri.encodeComponent(sosId)}/attend',
+      body: <String, dynamic>{'technicianName': technicianName},
+    );
+  }
+
+  /// POST /incidents
+  Future<Map<String, dynamic>> createIncident({
+    required String tourId,
+    required String touristId,
+    required String note,
+  }) {
+    return _request(
+      'POST',
+      '/incidents',
+      body: <String, dynamic>{
+        'tourId': tourId,
+        'touristId': touristId,
+        'note': note,
+      },
+    );
+  }
+
+  /// POST /incidents/:incId/step
+  Future<Map<String, dynamic>> advanceIncidentStep(
+    String incId,
+    String step, {
+    String note = '',
+  }) {
+    return _request(
+      'POST',
+      '/incidents/${Uri.encodeComponent(incId)}/step',
+      body: <String, dynamic>{
+        'step': step,
+        if (note.isNotEmpty) 'note': note,
+      },
+    );
+  }
+
+  /// POST /reservas/schedule
+  Future<Map<String, dynamic>> updateReservasSchedule({
+    required String tourId,
+    required String action,
+    String? pointId,
+    String? time,
+  }) {
+    return _request(
+      'POST',
+      '/reservas/schedule',
+      body: <String, dynamic>{
+        'tourId': tourId,
+        'action': action,
+        if (pointId != null && pointId.isNotEmpty) 'pointId': pointId,
+        if (time != null && time.isNotEmpty) 'time': time,
+      },
+    );
+  }
+
+  /// POST /reservas/exceptional-access
+  Future<Map<String, dynamic>> setExceptionalAccess({
+    required String tourId,
+    required String action,
+    String? reason,
+    String? incidentId,
+  }) {
+    return _request(
+      'POST',
+      '/reservas/exceptional-access',
+      body: <String, dynamic>{
+        'tourId': tourId,
+        'action': action,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+        if (incidentId != null && incidentId.isNotEmpty) 'incidentId': incidentId,
+      },
+    );
+  }
+}

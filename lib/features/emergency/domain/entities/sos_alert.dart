@@ -6,8 +6,12 @@ class SosAlert {
   final double longitude;
   final int batteryLevel;
   final DateTime timestamp;
-  final String status; // 'PENDING', 'ACKNOWLEDGED', 'RESOLVED'
+  final String status; // 'PENDING', 'SENT', 'RESOLVED'
   final bool isSynced;
+  final String? remoteId;
+  final String? attendedBy;
+  final DateTime? attendedAt;
+  final bool wasOfflineCaptured;
 
   const SosAlert({
     this.id,
@@ -19,5 +23,9 @@ class SosAlert {
     required this.timestamp,
     this.status = 'PENDING',
     this.isSynced = false,
+    this.remoteId,
+    this.attendedBy,
+    this.attendedAt,
+    this.wasOfflineCaptured = false,
   });
 }

@@ -1,70 +1,92 @@
-# CuscoSafe - Sistema de Monitoreo y Asistencia Inteligente Offline-First
+# CuscoSafe — Sistema de Apoyo a la Localización y Asistencia Turística (EPG YUYARIY S.A.C.)
 
-[![SENATI](https://img.shields.io/badge/SENATI-Dirección_Zonal_Cusco--Apurímac--Madre_de_Dios-003366.svg)](https://www.senati.edu.pe)
-[![Carrera](https://img.shields.io/badge/Carrera-Ingeniería_de_Software_con_IA-FF6600.svg)](https://www.senati.edu.pe)
-[![Empresa](https://img.shields.io/badge/Empresa-EPG_YUYARIY_S.A.C.-D4AF37.svg)](https://yuyariy.com)
-[![Curso](https://img.shields.io/badge/Curso-CNIU--126_Formulación_de_Proyectos-green.svg)](#)
-[![Stack](https://img.shields.io/badge/Stack-Flutter_3.x_%7C_SQLite_%7C_Firebase_Spark-blue.svg)](#)
-[![Cost](https://img.shields.io/badge/Costo_Licencias-S/_0.00_(100%25_Gratuito)-success.svg)](#)
+Aplicación multiplataforma (**Web/PWA** + **Flutter Android**) alineada con el proyecto de titulación **SENATI** para **EPG YUYARIY S.A.C.** (Cusco – Perú, 2026).
+
+> **Alcance operativo:** CuscoSafe es una herramienta complementaria de apoyo para facilitar la localización autorizada de turistas, la solicitud de asistencia SOS y el registro de horarios del **City Tour VR**. No sustituye llamadas telefónicas, mensajería por WhatsApp ni la búsqueda presencial en campo.
 
 ---
 
-## 📌 1. Información General del Proyecto
-- **Denominación del Proyecto:** "Implementación de una Aplicación Móvil con Arquitectura Offline-First y Módulo de Detección Heurística de Anomalías para el Monitoreo y Asistencia de Turistas en el Servicio City Tour de la Empresa EPG YUYARIY S.A.C."
-- **Estudiante / Autor:** Franduxs (Francito Soto Berrio)
-- **Institución:** Servicio Nacional de Adiestramiento en Trabajo Industrial (SENATI)
-- **Dirección Zonal:** Cusco - Apurímac - Madre de Dios
-- **CFP:** Cusco
-- **Programa:** Aprendizaje Dual / Carrera de Ingeniería de Software con Inteligencia Artificial
-- **Curso:** CNIU-126 Metodología y Formulación de Proyectos de Innovación y/o Mejora
-- **Asesor Técnico:** Jimmy Arredondo Aquehua
-- **Empresa Patrocinadora:** EPG YUYARIY S.A.C. (Av. El Sol, Centro Histórico de Cusco)
+## 1. Roles y Funcionalidades Principales
+
+1. **Turista**
+   - Consentimiento informado explícito antes de compartir coordenadas (solo durante el tour activo).
+   - Visualización de los 8 complejos oficiales del recorrido y telemetría (`Hora de captura`, `Última recepción confirmada`, `Precisión` y búfer `Store & Forward`).
+   - Solicitud de asistencia **SOS** en 3 estados reales: `Pendiente de envío` → `Enviada / Recibida` → `Atendida`, junto con accesos directos a medios alternativos (POLTUR, SAMU 106, WhatsApp).
+
+2. **Técnico Acompañante**
+   - Selección de grupo asignado (`grupo-a`, `grupo-b`) y mapa del circuito con ubicaciones autorizadas.
+   - Regla de frescura: separación de hora de captura vs recepción y advertencia automática cuando una coordenada supera los `2 minutos` (*usar solo como referencia*).
+   - Atención de solicitudes SOS y flujo de **Separación de Turista (Procedimiento D)** en 4 pasos hasta la reincorporación.
+
+3. **Área de Reservas**
+   - Registro de horarios verificados de inicio, llegada/salida en los **8 complejos oficiales** y cierre de tour.
+   - Protección de datos (**Procedimiento G**): acceso a mapa y coordenadas de turistas **restringido por defecto**; solo se habilita de forma excepcional registrando el motivo ante una incidencia escalada y se cierra automáticamente al finalizar el tour.
 
 ---
 
-## 🎯 2. Justificación y Problemática
-En el servicio turístico de **City Tour** por el Centro Histórico de Cusco (recorriendo puntos como Qoricancha, Plaza de Armas, Mercado de San Pedro y Sacsayhuamán), se identificaron las siguientes problemáticas críticas:
-1. **Pérdida de tiempo operativo:** Demoras recurrentes de **15 a 30 minutos por incidente** debido a turistas desorientados en las intrincadas calles coloniales e incaicas.
-2. **Cañones urbanos y falta de señal:** Pérdida de cobertura de datos móviles (3G/4G/5G) causada por los muros macizos de piedra, impidiendo la comunicación tradicional en tiempo real.
-3. **Falta de un canal unificado de pánico:** Canales de auxilio dispersos (llamadas, mensajería no integrada).
+## 2. Los 8 Complejos Oficiales del City Tour
+
+1. Q'enqo (`-13.5091, -71.9708`)
+2. Tambomachay (`-13.4803, -71.9672`)
+3. Puca Pucara (`-13.4832, -71.9616`)
+4. Sacsayhuamán (`-13.5080, -71.9816`)
+5. San Cristóbal (`-13.5133, -71.9806`)
+6. Plaza de Armas (`-13.5160, -71.9788`)
+7. Pampa del Castillo (`-13.5191, -71.9767`)
+8. Qoricancha (`-13.5204, -71.9754`)
+
+Sede institucional: **EPG YUYARIY S.A.C.** — Av. El Sol N.° 627-A int. 201, Centro Histórico, Cusco (`-13.5186, -71.9772`).
 
 ---
 
-## 🏗️ 3. Arquitectura Técnica (Costo S/ 0.00)
-- **Frontend Móvil:** Flutter 3.x / Dart (Despliegue nativo multiplataforma Android/iOS).
-- **Persistencia Local (Store & Forward):** SQLite mediante `sqflite` con índices B-Tree para salvaguardar coordenadas y eventos SOS sin conexión.
-- **Backend & Sincronización:** Google Firebase en plan Spark (Cloud Firestore NoSQL, Firebase Auth, FCM).
-- **Cartografía Libre:** OpenStreetMap mediante `flutter_map` y `latlong2` (sustituyendo APIs comerciales de pago como Google Maps).
-- **Módulo de Inteligencia Artificial:**
-  - Evaluador de Geocercado con Algoritmo de **Ray-Casting** (Point-in-Polygon).
-  - Detector Heurístico de Anomalías de Movimiento (alerta por inmovilidad no programada `>10 min` o desvío de ruta).
+## 3. Estructura del Repositorio
 
----
-
-## 📁 4. Estructura del Repositorio (Clean Architecture)
 ```text
 cuscosafe/
-├── android/app/src/main/AndroidManifest.xml    # Permisos Foreground/Background GPS
-├── lib/
-│   ├── main.dart                              # Inicialización de servicios y arranque
+├── .github/workflows/build-apk.yml   # CI: flutter analyze, flutter test y build APK Release
+├── android/                          # Configuración nativa Android (AndroidManifest.xml, iconos)
+├── lib/                              # Aplicación móvil Flutter (Android)
+│   ├── main.dart                     # Tema plano Material 3 y navegación en 3 roles
 │   ├── core/
-│   │   ├── ai/
-│   │   │   ├── geofence_evaluator.dart        # Algoritmo de Ray-Casting
-│   │   │   └── heuristic_anomaly_detector.dart # Detección de inmovilidad y desvío
-│   │   ├── constants/
-│   │   │   ├── app_colors.dart                # Paleta corporativa YUYARIY
-│   │   │   └── tour_coordinates.dart          # Coordenadas reales del City Tour
-│   │   └── database/
-│   │       └── database_helper.dart           # Motor SQLite Offline-First
-│   └── features/                              # Módulos: Tracking, SOS, Monitoreo
-├── pubspec.yaml                               # Dependencias de libre acceso
-└── README.md
+│   │   ├── constants/                # Paleta institucional y 8 complejos oficiales
+│   │   ├── database/                 # SQLite local Store & Forward (offline_locations, sos_events)
+│   │   ├── network/                  # Cliente REST nativo (dart:io HttpClient) hacia API CuscoSafe
+│   │   └── ai/                       # Utilidades de geocerca y heurística
+│   └── features/
+│       ├── emergency/                # Botón SOS con confirmación y 3 estados reales
+│       ├── monitoring/               # Vista Técnico (mapa, frescura, SOS y separación)
+│       ├── reservas/                 # Vista Área de Reservas (horarios y acceso excepcional)
+│       ├── tour_guide/               # Vista Turista (consentimiento, mapa, telemetría)
+│       └── tracking/                 # Servicio GPS y despachador Store & Forward
+├── test/                             # Pruebas unitarias y de widgets Flutter
+├── web/                              # Aplicación Web/PWA + API REST Node.js (sin dependencias npm)
+│   ├── server.js                     # Servidor HTTP y API REST (/api/* y /cuscosafe/api/*)
+│   ├── index.html, style.css, app.js # Interfaz limpia responsiva (móvil Android y escritorio)
+│   ├── sw.js, manifest.json          # Service Worker (cuscosafe-v10) y manifiesto PWA
+│   └── test/                         # Pruebas API Node (`server.test.mjs`) y E2E Playwright (`android_e2e_test.py`)
+└── docs/                             # Documentación de referencia histórica
 ```
 
 ---
 
-## 🚀 5. Cronograma de Sprints (Metodología Scrum)
-- **Sprint 1 (Completado):** Arquitectura base, esquema SQLite `DatabaseHelper`, permisos Android y configuración inicial.
-- **Sprint 2:** Servicio de captura de GPS en segundo plano con optimización de batería y botón SOS con vibración háptica.
-- **Sprint 3:** Panel de monitoreo para el personal de EPG YUYARIY S.A.C. con mapa en tiempo real y alertas push.
-- **Sprint 4:** Protocolo de pruebas en campo (Ruta Qoricancha - Plaza de Armas) y redacción del Capítulo III/IV bajo normas APA 7ma edición.
+## 4. Ejecución y Pruebas Locales
+
+### Web / PWA y API REST (Node.js)
+```bash
+cd web
+npm start     # Inicia el servidor en http://127.0.0.1:3060
+npm test      # Ejecuta las pruebas de API y reglas de la tesis (node --test)
+```
+
+### Pruebas E2E Móvil Android + Escritorio (Playwright)
+```bash
+python web/test/android_e2e_test.py
+```
+
+### Aplicación Flutter Android (en entorno con Flutter 3.22.3)
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release --no-tree-shake-icons
+```

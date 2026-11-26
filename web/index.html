@@ -2,583 +2,479 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>CuscoSafe - EPG YUYARIY S.A.C.</title>
 
-  <!-- PWA & iOS Safari Configuration -->
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#28323D">
+  <meta name="theme-color" content="#1F2933">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="CuscoSafe">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
 
-  <!-- MapLibre GL Vector Map CSS & Leaflet CSS -->
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <!-- Leaflet 2D (OpenStreetMap) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-
-  <link rel="stylesheet" href="style.css?v=20261002-v8">
+  <link rel="stylesheet" href="style.css?v=20261126-v10">
 </head>
 <body>
-  <!-- Header Bar -->
+  <!-- Header -->
   <header class="app-header">
-    <div class="brand-group" onclick="openAgencyInfoModal()" title="Ver ficha técnica de EPG YUYARIY">
-      <img src="icons/icon-192.png" alt="EPG YUYARIY" class="brand-logo-img">
+    <button type="button" class="brand-group" id="btn-agency-info" title="Ver información institucional de EPG YUYARIY S.A.C.">
+      <img src="icons/icon-192.png" alt="EPG YUYARIY S.A.C." class="brand-logo-img">
       <div class="brand-text">
         <h1 class="brand-title">CuscoSafe</h1>
-        <p class="brand-sub">EPG YUYARIY · Tours con VR ℹ️</p>
+        <p class="brand-sub">EPG YUYARIY S.A.C. · City Tour</p>
       </div>
-    </div>
+    </button>
     <div class="header-badges">
-      <div class="header-badges-row">
-        <span id="altitude-badge" class="badge badge-altitude" onclick="openAltitudeModal()" title="Altitud Cusco: 3,399 msnm (Toca para ver monitor de salud y soroche)">
-          🏔️ 3,399m
-        </span>
-        <span id="network-badge" class="badge badge-online">
-          <span class="badge-dot"></span> <span id="network-status-text">Online</span>
-        </span>
-      </div>
-      <span id="gps-badge" class="badge badge-gps">
-        🛰️ <span id="gps-accuracy">Buscando...</span>
+      <button type="button" id="network-badge" class="badge badge-online" title="Toca para revisar conectividad o simular modo sin conexión">
+        <span class="badge-dot"></span>
+        <span id="network-status-text">En línea</span>
+      </button>
+      <span id="gps-badge" class="badge badge-gps tabular-nums">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>
+        <span id="gps-accuracy">Sin permiso</span>
       </span>
     </div>
   </header>
 
-  <!-- Android APK Direct Download Banner -->
-  <div class="apk-download-bar" id="apk-download-bar">
-    <div class="apk-text">
-      <span class="apk-badge">APK</span>
-      <span>¿Usas Android? Descarga el instalador:</span>
-    </div>
-    <div class="apk-actions">
-      <a href="https://franduxs-bot.xyz/cuscosafe/CuscoSafe.apk" class="btn-apk-dl" download="CuscoSafe.apk">📥 Descargar .APK</a>
-      <button class="btn-apk-close" onclick="dismissApkBanner()" title="Cerrar aviso">✕</button>
-    </div>
+  <!-- Toast / Alert Banner -->
+  <div id="alert-banner" class="alert-banner alert-hidden" role="status" aria-live="polite">
+    <span id="alert-message" class="alert-message">Aviso del sistema</span>
+    <button type="button" class="alert-close" id="btn-close-banner" aria-label="Cerrar aviso">✕</button>
   </div>
 
-  <!-- Notification Banner (Geofence / Anomaly) -->
-  <div id="alert-banner" class="alert-banner alert-hidden">
-    <span class="alert-icon">⚠️</span>
-    <span id="alert-message" class="alert-message">Alerta del sistema</span>
-    <button class="alert-close" onclick="dismissBanner()">✕</button>
-  </div>
-
-  <!-- Content Container -->
+  <!-- Main Content -->
   <main class="app-main">
-    <!-- VIEW 1: MODO TURISTA -->
-    <section id="view-tourist" class="view-section view-active">
-      <div class="map-wrapper">
-        <!-- Top Spatial HUD Bar (Compass, Next Landmark & Layer Switcher) -->
-        <div class="spatial-hud-bar">
-          <div class="hud-pill hud-compass" id="hud-compass" onclick="resetMapNorth()" title="Toca para orientar al Norte">
-            <span class="compass-icon" id="compass-icon">🧭</span>
-            <span class="compass-text" id="compass-text">N 0°</span>
+    <!-- =========================================================
+         ROL 1: TURISTA (Procedimientos A, B, E, H, I)
+         ========================================================= -->
+    <section id="view-tourist" class="view-section view-active" aria-label="Vista Turista">
+      <!-- Info del Tour -->
+      <article class="card">
+        <div class="card-header-row">
+          <div>
+            <span class="eyebrow">Rol: Turista</span>
+            <h2 class="card-title" id="t-tour-name">City Tour VR</h2>
           </div>
-          <div class="hud-pill hud-landmark" onclick="cycleToNextLandmark()" title="Toca para centrar en el siguiente hito">
-            <span class="landmark-badge">Hito</span>
-            <span class="landmark-name" id="hud-landmark-name">Qoricancha</span>
-            <span class="landmark-dist" id="hud-landmark-dist">· 240m</span>
-          </div>
-          <button class="hud-btn-layer" onclick="toggleMapLayer()" id="btn-map-layer" title="Cambiar mapa: Vectorial / Satélite / Noche">
-            🗺️ Vector
-          </button>
+          <span id="t-tour-status-badge" class="status-pill status-active">Activo</span>
         </div>
 
-        <div id="tourist-map" class="map-container"></div>
-
-        <!-- Floating Innovation Action Bar (Compact Circular FABs) -->
-        <div class="map-floating-bar">
-          <button class="fab-circle fab-compass" onclick="toggleCompassFollow()" id="btn-compass-follow" title="Brújula 360°: Girar mapa según orientación del celular">
-            <span class="fab-icon">🧭</span>
-          </button>
-          <button class="fab-circle fab-3d" onclick="toggle3dPerspective()" id="btn-3d-tilt" title="Alternar perspectiva 3D del mapa">
-            <span class="fab-icon">📐</span>
-            <span class="fab-tag">3D</span>
-          </button>
-          <button class="fab-circle fab-vr" onclick="openVrModal()" id="btn-vr-open" title="Visor de Realidad Virtual 360° EPG YUYARIY">
-            <span class="fab-icon">🥽</span>
-            <span class="fab-tag">VR</span>
-          </button>
-          <button class="fab-circle fab-gps" onclick="centerOnUser()" id="btn-gps-center" title="Centrar mi ubicación GPS">
-            <span class="fab-icon">🎯</span>
-          </button>
+        <div class="tourist-selector-row">
+          <label for="t-tourist-select" class="field-label">Turista activo:</label>
+          <select id="t-tourist-select" class="form-select"></select>
         </div>
-      </div>
 
-      <!-- Tourist Control Card (Modern Floating Bottom Sheet with 56px Peek) -->
-      <div class="tourist-card is-collapsed" id="tourist-bottom-sheet">
-        <!-- Sheet Handle Bar (56px Permanent Floating Handle) -->
-        <div class="sheet-handle-bar" onclick="toggleTouristSheet()" title="Toca o desliza para abrir o cerrar opciones del tour">
-          <div class="sheet-handle-pill"></div>
-          <div class="sheet-handle-content">
-            <div class="sheet-handle-left">
-              <span class="sheet-handle-icon">🏛️</span>
-              <div class="sheet-handle-info">
-                <span class="sheet-handle-title" id="sheet-current-lm">Plaza de Armas</span>
-                <span class="sheet-handle-sub" id="sheet-current-dist">· 240m</span>
-              </div>
-            </div>
-            <div class="sheet-handle-right">
-              <button class="sheet-mini-sos" onclick="handleMiniSos(event)" title="Alerta SOS Inmediata">
-                🚨 SOS
-              </button>
-              <span class="sheet-toggle-hint" id="sheet-toggle-hint">▲ Tour</span>
-            </div>
+        <div class="info-grid-2">
+          <div class="info-cell">
+            <span class="info-label">Grupo / Técnico acompañante</span>
+            <strong class="info-val" id="t-technician-name">—</strong>
+          </div>
+          <div class="info-cell">
+            <span class="info-label">Punto actual (Reservas)</span>
+            <strong class="info-val" id="t-current-point">—</strong>
           </div>
         </div>
 
-        <!-- Scrollable Sheet Body (Revealed on Expand) -->
-        <div class="sheet-body" id="sheet-body">
-          <!-- Interactive Tour Milestones Carousel with AR, Audio and Language Switcher -->
-          <div class="tour-milestones-card">
-            <div class="milestones-header">
-              <span class="milestones-heading">🏛️ Hitos del Tour</span>
-              <div class="milestones-controls">
-                <button class="btn-tool-pill btn-ar-pill" onclick="openArModal()" title="Cámara con Realidad Aumentada (AR)">
-                  📷 AR
-                </button>
-                <button class="btn-tool-pill btn-audio-pill" id="btn-audio" onclick="toggleAudioGuide()" title="Audio-Guía Narrada Oficial">
-                  🎙️ Audio
-                </button>
-                <div class="lang-switch-group">
-                  <button class="lang-btn lang-active" onclick="setTourLanguage('es', this)" title="Español">🇵🇪 ES</button>
-                  <button class="lang-btn" onclick="setTourLanguage('en', this)" title="English">🇬🇧 EN</button>
-                  <button class="lang-btn" onclick="setTourLanguage('qu', this)" title="Runasimi">🏛️ QU</button>
-                </div>
-              </div>
-            </div>
-            <div class="milestones-scroll">
-              <button class="milestone-chip chip-active" onclick="selectLandmark('plazaDeArmas', this)">
-                <span class="chip-title">Plaza de Armas</span>
-                <span class="chip-tag">Huacaypata</span>
-              </button>
-              <button class="milestone-chip" onclick="selectLandmark('qoricancha', this)">
-                <span class="chip-title">Qoricancha</span>
-                <span class="chip-tag">Templo Sol</span>
-              </button>
-              <button class="milestone-chip" onclick="selectLandmark('sacsayhuaman', this)">
-                <span class="chip-title">Sacsayhuamán</span>
-                <span class="chip-tag">Fortaleza</span>
-              </button>
-              <button class="milestone-chip" onclick="selectLandmark('sanPedro', this)">
-                <span class="chip-title">San Pedro</span>
-                <span class="chip-tag">Mercado</span>
-              </button>
-            </div>
-          </div>
+        <p class="notice-complementary">
+          <strong>Nota operativa:</strong> CuscoSafe es una herramienta complementaria de apoyo. No reemplaza llamadas telefónicas, mensajería por WhatsApp ni la búsqueda presencial.
+        </p>
+      </article>
 
-          <!-- Compact SOS Panic Button -->
-          <div class="sos-compact-wrapper">
-            <button id="btn-sos" class="btn-sos-compact" ontouchstart="handleSosTrigger(event)" onclick="handleSosTrigger(event)" title="Presiona para activar alerta SOS de auxilio">
-              <span class="sos-icon">🚨</span>
-              <span class="sos-text">SOS AUXILIO INMEDIATO</span>
-              <span class="sos-sub">Emergencia 24/7</span>
+      <!-- Consentimiento Informado Explícito (Procedimiento B) -->
+      <article class="card" id="t-consent-card">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            Consentimiento de Ubicación
+          </h3>
+          <span id="t-consent-badge" class="status-pill status-muted">No autorizado</span>
+        </div>
+        <ul class="consent-list">
+          <li><strong>Finalidad:</strong> Facilitar su localización oportuna y la atención de incidencias durante el recorrido.</li>
+          <li><strong>Duración:</strong> Solo mientras el tour esté activo; el seguimiento se detiene automáticamente al finalizar el tour.</li>
+          <li><strong>Destinatarios:</strong> Técnico acompañante de su grupo. El Área de Reservas solo accede de forma excepcional ante una incidencia escalada y autorizada.</li>
+        </ul>
+        <div class="consent-actions">
+          <button type="button" id="btn-consent-toggle" class="btn btn-primary">Autorizar ubicación</button>
+          <button type="button" id="btn-capture-now" class="btn btn-outline" disabled>Registrar punto ahora</button>
+        </div>
+      </article>
+
+      <!-- Mapa Simple Leaflet + Estado y Store & Forward -->
+      <article class="card">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+            Recorrido Oficial (8 Complejos)
+          </h3>
+          <button type="button" id="btn-tourist-center" class="btn-xs">Centrar</button>
+        </div>
+        <div id="tourist-map-wrap" class="map-wrap">
+          <div id="tourist-map" class="map-box"></div>
+          <div id="tourist-map-offline" class="map-offline-note hidden">Mapa base sin conexión; se muestran puntos y coordenadas locales.</div>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="telemetry-cell">
+            <span class="info-label">Precisión</span>
+            <strong id="t-precision">—</strong>
+          </div>
+          <div class="telemetry-cell">
+            <span class="info-label">Hora de captura</span>
+            <strong id="t-captured-at">—</strong>
+          </div>
+          <div class="telemetry-cell">
+            <span class="info-label">Última recepción confirmada</span>
+            <strong id="t-received-at">Sin confirmar</strong>
+          </div>
+          <div class="telemetry-cell">
+            <span class="info-label">Conexión</span>
+            <strong id="t-connection-label">En línea</strong>
+          </div>
+          <div class="telemetry-cell telemetry-span-2">
+            <span class="info-label">Búfer local Store &amp; Forward (localStorage)</span>
+            <strong id="t-buffer-count">0 puntos pendientes</strong>
+          </div>
+        </div>
+      </article>
+
+      <!-- Solicitud SOS y Medios Alternativos (Procedimiento E, H, Tabla 29) -->
+      <article class="card card-sos">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            Solicitud de Asistencia (SOS)
+          </h3>
+        </div>
+        <button type="button" id="btn-open-sos" class="btn btn-danger btn-sos-main">
+          Solicitar Asistencia SOS
+        </button>
+
+        <!-- Estado explícito en 3 etapas -->
+        <div id="t-sos-status-box" class="sos-status-box">
+          <div class="sos-steps-bar">
+            <span class="sos-step" id="sos-step-pending">1. Pendiente de envío</span>
+            <span class="sos-step" id="sos-step-received">2. Enviada / Recibida</span>
+            <span class="sos-step" id="sos-step-attended">3. Atendida</span>
+          </div>
+          <p id="t-sos-status-detail" class="sos-detail-text">
+            No hay solicitudes SOS activas en este turno.
+          </p>
+        </div>
+
+        <!-- Medios alternativos recomendados -->
+        <div class="alt-channels">
+          <span class="info-label">Medios alternativos (especialmente sin conexión):</span>
+          <div class="alt-buttons-grid">
+            <a href="tel:+5184249654" class="btn-alt btn-alt-call">
+              <span>Llamar POLTUR</span>
+              <small>(084) 249654</small>
+            </a>
+            <button type="button" id="btn-tourist-wa" class="btn-alt btn-alt-wa">
+              <span>WhatsApp</span>
+              <small>Enviar referencia</small>
             </button>
-          </div>
-
-          <!-- Live Telemetry Status Row -->
-          <div class="card-status-row">
-            <div class="status-col">
-              <span class="label">Zona del Tour</span>
-              <span id="geofence-status" class="val val-safe">✅ En Perímetro</span>
-            </div>
-            <div class="status-col">
-              <span class="label">Movimiento</span>
-              <span id="motion-status" class="val">🟢 En Ruta Nominal</span>
-            </div>
-            <div class="status-col">
-              <span class="label">Búfer Offline</span>
-              <span id="offline-buffer-count" class="val">0 ptos</span>
-            </div>
-          </div>
-
-          <!-- Directorio de Emergencia Turística de Cusco (Acceso Rápido 24/7) -->
-          <div class="emergency-quick-bar">
-            <div class="emergency-bar-title">
-              <span>🚨 Líneas de Auxilio Directo Cusco</span>
-              <span class="emergency-24h">24 Horas</span>
-            </div>
-            <div class="emergency-actions-grid">
-              <a href="tel:+5184249654" class="btn-emergency-action btn-poltur" title="Llamar a Policía de Turismo POLTUR Cusco">
-                <span class="action-icon">👮</span>
-                <div class="action-info">
-                  <strong>POLTUR</strong>
-                  <small>(084) 249654</small>
-                </div>
-              </a>
-              <a href="tel:106" class="btn-emergency-action btn-samu" title="Llamar a Ambulancias Médicas SAMU Cusco">
-                <span class="action-icon">🚑</span>
-                <div class="action-info">
-                  <strong>SAMU 106</strong>
-                  <small>Ambulancia</small>
-                </div>
-              </a>
-              <button type="button" class="btn-emergency-action btn-wa-share" onclick="shareLocationWhatsApp()" title="Enviar ubicación GPS exacta por WhatsApp">
-                <span class="action-icon">💬</span>
-                <div class="action-info">
-                  <strong>WhatsApp</strong>
-                  <small>Enviar GPS</small>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <!-- Brand Pill Info Link -->
-          <div class="tour-brand-pill" onclick="openAgencyInfoModal()" title="Ver ficha técnica y detalles de EPG YUYARIY">
-            <img src="icons/icon-192.png" alt="EPG YUYARIY" class="tour-brand-pill-img">
-            <span class="tour-brand-pill-text">EPG YUYARIY S.A.C. · Tours con Realidad Virtual ℹ️</span>
+            <a href="tel:106" class="btn-alt btn-alt-samu">
+              <span>SAMU 106</span>
+              <small>Aviso presencial</small>
+            </a>
           </div>
         </div>
-      </div>
+      </article>
     </section>
 
-    <!-- VIEW 2: CENTRO DE CONTROL OPERADOR -->
-    <section id="view-operator" class="view-section">
-      <!-- Agency Corporate Banner -->
-      <div class="yuyariy-banner-card" onclick="openAgencyInfoModal()" style="cursor: pointer;" title="Ficha de Operador EPG YUYARIY">
-        <img src="icons/yuyariy-banner.png" alt="EPG YUYARIY - Tours con Realidad Virtual" class="yuyariy-banner-img">
-        <div class="yuyariy-banner-meta">
-          <span class="meta-tag">🏢 EPG YUYARIY S.A.C.</span>
-          <span class="meta-tag meta-vr">🥽 City Tour VR</span>
-          <span class="meta-tag meta-offline">📶 Offline-First</span>
+    <!-- =========================================================
+         ROL 2: TÉCNICO ACOMPAÑANTE (Procedimientos C, D, E, H, I)
+         ========================================================= -->
+    <section id="view-technician" class="view-section" aria-label="Vista Técnico">
+      <article class="card card-span-2">
+        <div class="card-header-row">
+          <div>
+            <span class="eyebrow">Rol: Técnico Acompañante</span>
+            <h2 class="card-title">Control del Grupo Asignado</h2>
+          </div>
+          <span id="tech-tour-status-badge" class="status-pill status-active">Activo</span>
         </div>
-      </div>
 
-      <div class="hud-container">
-        <div class="hud-card">
-          <span class="hud-num" id="hud-active-tourists">12</span>
-          <span class="hud-label">Turistas Activos</span>
+        <div class="tech-top-grid">
+          <div class="form-row" style="margin-bottom:0;">
+            <label for="tech-group-select" class="field-label">Grupo asignado:</label>
+            <select id="tech-group-select" class="form-select"></select>
+          </div>
+          <div class="info-cell">
+            <span class="info-label">Técnico / Guía con grupo</span>
+            <strong class="info-val" id="tech-staff-info">—</strong>
+          </div>
+          <div class="info-cell">
+            <span class="info-label">Complejo actual</span>
+            <strong class="info-val" id="tech-current-point">—</strong>
+          </div>
         </div>
-        <div class="hud-card hud-alert">
-          <span class="hud-num" id="hud-sos-count">0</span>
-          <span class="hud-label">Alertas SOS</span>
-        </div>
-        <div class="hud-card hud-warning">
-          <span class="hud-num" id="hud-lag-count">1</span>
-          <span class="hud-label">Rezagados (&gt;10m)</span>
-        </div>
-        <div class="hud-card">
-          <span class="hud-num">100%</span>
-          <span class="hud-label">Store&amp;Forward</span>
-        </div>
-      </div>
+      </article>
 
-      <div class="map-wrapper" style="height: 320px;">
-        <div id="operator-map" class="map-container"></div>
-      </div>
+      <!-- Mapa Leaflet del Grupo -->
+      <article class="card">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/></svg>
+            Mapa del Grupo (solo autorizados)
+          </h3>
+          <div class="header-actions-inline">
+            <span class="muted-small" id="tech-map-note">8 complejos</span>
+            <button type="button" id="btn-tech-center" class="btn-xs">Centrar</button>
+          </div>
+        </div>
+        <div class="map-wrap">
+          <div id="technician-map" class="map-box"></div>
+          <div id="technician-map-offline" class="map-offline-note hidden">Mapa base sin conexión; se muestran puntos y coordenadas locales.</div>
+        </div>
+      </article>
 
-      <div class="operator-logs-card">
-        <div class="table-header">
-          <h3>📋 Registro en Tiempo Real de Turistas (Av. El Sol / Qoricancha)</h3>
+      <!-- Lista de Turistas con Regla de Frescura -->
+      <article class="card">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Turistas del Grupo y Frescura del Dato
+          </h3>
+        </div>
+        <div id="tech-tourists-list" class="stack-list"></div>
+      </article>
+
+      <!-- Solicitudes SOS Recibidas -->
+      <article class="card">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            Solicitudes SOS Recibidas
+          </h3>
+        </div>
+        <div id="tech-sos-list" class="stack-list"></div>
+      </article>
+
+      <!-- Flujo de Separación de Turista (Procedimiento D) -->
+      <article class="card card-span-2">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+            Separación de Turista (Procedimiento D)
+          </h3>
+        </div>
+        <p class="notice-complementary">
+          <strong>Regla operativa:</strong> El guía permanece con el resto del grupo mientras el técnico gestiona la comunicación y búsqueda presencial.
+        </p>
+        <div class="incident-create-box">
+          <select id="tech-incident-tourist" class="form-select"></select>
+          <input type="text" id="tech-incident-note" class="form-input" placeholder="Referencia inicial (ej. último punto visto)">
+          <button type="button" id="btn-create-incident" class="btn btn-warning">Registrar separación</button>
+        </div>
+        <div id="tech-incidents-list" class="stack-list" style="margin-top: 10px;"></div>
+      </article>
+    </section>
+
+    <!-- =========================================================
+         ROL 3: ÁREA DE RESERVAS (Procedimientos F, G, I)
+         ========================================================= -->
+    <section id="view-reservas" class="view-section" aria-label="Vista Área de Reservas">
+      <article class="card">
+        <div class="card-header-row">
+          <div>
+            <span class="eyebrow">Rol: Área de Reservas</span>
+            <h2 class="card-title">Horarios y Apoyo Excepcional</h2>
+          </div>
+          <span id="res-tour-status-badge" class="status-pill status-active">Activo</span>
+        </div>
+
+        <div class="form-row">
+          <label for="res-tour-select" class="field-label">Recorrido / Tour:</label>
+          <select id="res-tour-select" class="form-select"></select>
+        </div>
+
+        <div class="schedule-top-actions">
+          <div class="time-input-wrap">
+            <label for="res-custom-time" class="field-label">Hora verificada (opcional, vacío = hora actual):</label>
+            <div class="time-input-row">
+              <input type="time" id="res-custom-time" class="form-input tabular-nums">
+              <button type="button" id="btn-res-clear-time" class="btn-xs hidden">Usar actual</button>
+            </div>
+            <p id="res-time-mode-hint" class="muted-small" style="margin-top:4px;">Modo actual: se registrará la hora del sistema.</p>
+          </div>
+          <div class="btn-pair">
+            <button type="button" id="btn-res-start" class="btn btn-primary">Registrar inicio</button>
+            <button type="button" id="btn-res-finish" class="btn btn-danger">Finalizar tour</button>
+          </div>
+        </div>
+        <p class="muted-small tabular-nums" id="res-tour-times">Inicio: — · Cierre: —</p>
+      </article>
+
+      <!-- Incidencias Escaladas y Acceso Excepcional (Procedimiento G & Tabla 14) -->
+      <article class="card">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/></svg>
+            Apoyo e Incidencias / Acceso Excepcional
+          </h3>
+          <span id="res-access-badge" class="status-pill status-muted">Restringido</span>
+        </div>
+
+        <div id="res-incidents-summary" class="stack-list" style="margin-bottom: 10px;"></div>
+
+        <div id="res-privacy-guard" class="privacy-guard-box">
+          <p>
+            <strong>Protección de datos (Procedimiento G):</strong> Por defecto el Área de Reservas no visualiza el mapa ni las coordenadas de los turistas. Habilite el acceso excepcional únicamente ante una incidencia escalada y registrando el motivo.
+          </p>
+          <div class="exceptional-form">
+            <select id="res-incident-select" class="form-select">
+              <option value="">— Vincular incidencia (opcional) —</option>
+            </select>
+            <input type="text" id="res-access-reason" class="form-input" placeholder="Motivo / justificación del acceso excepcional">
+            <button type="button" id="btn-enable-exceptional" class="btn btn-warning">Habilitar acceso excepcional</button>
+          </div>
+        </div>
+
+        <div id="res-exceptional-panel" class="exceptional-active-panel hidden">
+          <div class="exceptional-banner">
+            <div>
+              <strong>Acceso excepcional activo</strong>
+              <p id="res-exceptional-meta" class="muted-small">—</p>
+            </div>
+            <div class="header-actions-inline">
+              <button type="button" id="btn-res-center" class="btn-xs">Centrar</button>
+              <button type="button" id="btn-disable-exceptional" class="btn btn-danger btn-sm">Finalizar acceso excepcional</button>
+            </div>
+          </div>
+          <div class="map-wrap" style="margin-top: 10px;">
+            <div id="reservas-map" class="map-box"></div>
+            <div id="reservas-map-offline" class="map-offline-note hidden">Mapa base sin conexión; se muestran puntos y coordenadas locales.</div>
+          </div>
+          <div id="res-locations-list" class="stack-list" style="margin-top: 10px;"></div>
+        </div>
+      </article>
+
+      <!-- Registro de Horarios en los 8 Complejos (Procedimiento F) -->
+      <article class="card card-span-2">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            Horarios Verificados por Complejo (8 puntos)
+          </h3>
         </div>
         <div class="table-responsive">
-          <table class="operator-table">
+          <table class="schedule-table">
             <thead>
               <tr>
-                <th>Turista</th>
-                <th>Estado</th>
-                <th>Última Posición</th>
-                <th>Batería</th>
-                <th>Acción</th>
+                <th>#</th>
+                <th>Complejo</th>
+                <th>Llegada</th>
+                <th>Salida</th>
+                <th>Acciones</th>
               </tr>
             </thead>
-            <tbody id="operator-tourists-table">
-              <!-- Dynamically populated -->
-            </tbody>
+            <tbody id="res-schedule-tbody"></tbody>
           </table>
         </div>
-      </div>
-    </section>
-
-    <!-- VIEW 3: BANCO DE PRUEBAS SENATI (MATRIZ CP-01 A CP-05) -->
-    <section id="view-tests" class="view-section">
-      <div class="test-panel-card">
-        <div class="test-header">
-          <h2>🧪 Matriz de Pruebas de Campo (SENATI CNIU-126)</h2>
-          <p>Valida los requisitos funcionales en tiempo real en tu iPhone.</p>
-        </div>
-
-        <div class="test-grid">
-          <!-- CP-01 -->
-          <div class="test-item">
-            <div class="test-info">
-              <strong>CP-01: Simulación de Cañón Urbano (Offline)</strong>
-              <p>Simula pérdida total de datos 4G al entrar a un callejón colonial.</p>
-            </div>
-            <button id="btn-toggle-offline" class="btn-test" onclick="toggleSimulatedOffline()">Cortar Red (Modo Offline)</button>
-          </div>
-
-          <!-- CP-02 -->
-          <div class="test-item">
-            <div class="test-info">
-              <strong>CP-02: Store & Forward Dispatcher</strong>
-              <p>Fuerza la sincronización inmediata del lote de telemetría retenido.</p>
-            </div>
-            <button class="btn-test btn-primary" onclick="forceSyncStoreForward()">Despachar Lote a Nube</button>
-          </div>
-
-          <!-- CP-03 -->
-          <div class="test-item">
-            <div class="test-info">
-              <strong>CP-03: Botón de Pánico en Modo Offline</strong>
-              <p>Genera evento SOS y comprueba persistencia en búfer local.</p>
-            </div>
-            <button class="btn-test btn-danger" onclick="triggerTestOfflineSos()">Disparar SOS Offline</button>
-          </div>
-
-          <!-- CP-04 -->
-          <div class="test-item">
-            <div class="test-info">
-              <strong>CP-04: Detección Heurística de Anomalía</strong>
-              <p>Simula inmovilidad estática no programada &gt; 10 minutos.</p>
-            </div>
-            <button class="btn-test btn-warning" onclick="triggerProlongedStopTest()">Simular Turista Inmóvil</button>
-          </div>
-
-          <!-- CP-05 -->
-          <div class="test-item">
-            <div class="test-info">
-              <strong>CP-05: Violación de Geocerca (Ray-Casting)</strong>
-              <p>Teletransporta la posición fuera del polígono seguro del tour.</p>
-            </div>
-            <button class="btn-test btn-warning" onclick="triggerOutOfBoundsTest()">Teletransportar Fuera de Zona</button>
-          </div>
-
-          <!-- CP-06 -->
-          <div class="test-item">
-            <div class="test-info">
-              <strong>CP-06: Simulación de Recorrido Turístico (Paseo)</strong>
-              <p>Simula el avance paso a paso del turista por Hatun Rumiyoc y Av. El Sol.</p>
-            </div>
-            <button id="btn-sim-walk" class="btn-test btn-primary" onclick="toggleTourSimulation()">🚶 Iniciar Simulación de Paseo</button>
-          </div>
-        </div>
-
-        <!-- Telemetry DB Inspector -->
-        <div class="db-inspector">
-          <div class="inspector-header">
-            <h3>💾 Búfer Local SQLite / Store & Forward (<span id="buffer-records-count">0</span> registros)</h3>
-            <button class="btn-xs" onclick="clearTelemetryBuffer()">Limpiar Búfer</button>
-          </div>
-          <pre id="db-preview" class="db-console">// Registros encolados en SQLite local...</pre>
-        </div>
-      </div>
+      </article>
     </section>
   </main>
 
-  <!-- SOS Modal Countdown & Direct Rescue Dispatch (Anti-False Alarm) -->
-  <div id="sos-modal" class="modal-backdrop modal-hidden">
+  <!-- Modal Confirmación SOS (Evitar toques accidentales) -->
+  <div id="sos-confirm-modal" class="modal-backdrop modal-hidden" role="dialog" aria-modal="true" aria-labelledby="sos-modal-title">
     <div class="modal-card">
-      <div class="modal-icon-pulse">🚨</div>
-      <h2 class="modal-title" id="sos-modal-title">EMERGENCIA SOS ACTIVADA</h2>
-      <p class="modal-desc" id="sos-modal-desc">Transmitiendo alerta prioritaria a la Central de Operaciones EPG YUYARIY y registrando coordenadas GPS...</p>
-      
-      <div class="countdown-circle" id="sos-countdown-circle">
-        <span id="countdown-number">3</span>
+      <h2 id="sos-modal-title" class="modal-title">Confirmar Solicitud SOS</h2>
+      <p id="sos-modal-desc" class="modal-desc">
+        Se intentará enviar una solicitud de asistencia al técnico acompañante de su grupo.
+      </p>
+      <div id="sos-offline-warning" class="notice-complementary hidden">
+        <strong>Sin conexión confirmada:</strong> La solicitud quedará en estado <em>Pendiente de envío</em> en este dispositivo. Utilice también llamada, WhatsApp o aviso presencial.
       </div>
-
-      <div class="sos-modal-quick-contacts">
-        <div class="contacts-title">Líneas de Auxilio Inmediato Cusco:</div>
-        <div class="sos-direct-btns">
-          <a href="tel:+5184249654" class="btn-sos-call btn-call-poltur">
-            👮 Llamar POLTUR Cusco: (084) 249654
-          </a>
-          <a href="tel:106" class="btn-sos-call btn-call-samu">
-            🚑 Llamar SAMU Ambulancia: 106
-          </a>
-          <button type="button" class="btn-sos-call btn-call-wa" onclick="shareLocationWhatsApp()">
-            💬 Compartir Coordenadas GPS por WhatsApp
-          </button>
-        </div>
+      <div class="modal-actions">
+        <button type="button" id="btn-confirm-sos" class="btn btn-danger">Confirmar y Enviar SOS</button>
+        <button type="button" id="btn-cancel-sos" class="btn btn-outline">Cancelar</button>
       </div>
-
-      <p class="modal-hint" id="sos-modal-hint">Presiona cancelar si fue un toque accidental:</p>
-      <button class="btn-cancel-sos" id="btn-cancel-sos" onclick="cancelSosAlert()">✕ CANCELAR ALERTA (Falsa Alarma)</button>
     </div>
   </div>
 
-  <!-- Modal Informativo EPG YUYARIY & Proyecto SENATI -->
-  <div id="agency-info-modal" class="modal-backdrop modal-hidden">
-    <div class="info-modal-card">
+  <!-- Modal / Popover de Conectividad (Simular sin conexión) -->
+  <div id="connectivity-modal" class="modal-backdrop modal-hidden" role="dialog" aria-modal="true" aria-labelledby="conn-modal-title">
+    <div class="modal-card">
+      <h2 id="conn-modal-title" class="modal-title" style="color: var(--color-slate);">Estado de Conectividad</h2>
+      <div class="info-grid-2" style="margin: 10px 0;">
+        <div class="info-cell">
+          <span class="info-label">Red del navegador</span>
+          <strong id="conn-browser-online">En línea</strong>
+        </div>
+        <div class="info-cell">
+          <span class="info-label">Estado CuscoSafe</span>
+          <strong id="conn-effective-state">En línea</strong>
+        </div>
+        <div class="info-cell">
+          <span class="info-label">Puntos en búfer</span>
+          <strong id="conn-pending-points" class="tabular-nums">0</strong>
+        </div>
+        <div class="info-cell">
+          <span class="info-label">SOS pendientes</span>
+          <strong id="conn-pending-sos" class="tabular-nums">0</strong>
+        </div>
+      </div>
+      <p class="muted-small tabular-nums" id="conn-last-sync">Última recepción confirmada: Sin confirmar</p>
+      <div class="modal-actions" style="margin-top: 12px;">
+        <button type="button" id="btn-toggle-sim-offline" class="btn btn-warning">Simular sin conexión (prueba)</button>
+        <button type="button" id="btn-sync-now" class="btn btn-primary">Sincronizar pendientes ahora</button>
+        <button type="button" id="btn-close-conn" class="btn btn-outline">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Información Institucional EPG YUYARIY S.A.C. -->
+  <div id="agency-info-modal" class="modal-backdrop modal-hidden" role="dialog" aria-modal="true" aria-labelledby="agency-modal-title">
+    <div class="modal-card" style="text-align: left;">
       <div class="info-banner-header">
-        <img src="icons/yuyariy-banner.png" alt="EPG YUYARIY - Tours con Realidad Virtual">
+        <img src="icons/yuyariy-banner.png" alt="EPG YUYARIY S.A.C.">
       </div>
-      <h3 style="color: var(--color-slate); font-size: 16px; margin-bottom: 6px; font-weight: 800;">EPG YUYARIY S.A.C.</h3>
-      <div class="info-badge-row">
-        <span class="meta-tag meta-vr">🥽 Tours con Realidad Virtual</span>
-        <span class="meta-tag">📍 Cusco, Perú</span>
-        <span class="meta-tag meta-offline">📶 Offline-First CNIU-126</span>
-      </div>
+      <h2 id="agency-modal-title" style="color: var(--color-slate); font-size: 16px; font-weight: 700;">EPG YUYARIY S.A.C.</h2>
+      <p class="muted-small" style="margin: 4px 0 10px;">
+        RUC: 20614359863 · Sede: Av. El Sol N.° 627-A int. 201, Centro Histórico, Cusco.
+      </p>
       <p class="info-p">
-        <strong>EPG YUYARIY S.A.C.</strong> es una empresa cusqueña innovadora que combina recorridos patrimoniales del Centro Histórico del Cusco con experiencias inmersivas de <strong>Realidad Virtual (VR)</strong>.
+        <strong>CuscoSafe</strong> es una herramienta complementaria de apoyo operativo para facilitar la localización autorizada de turistas, la solicitud de asistencia SOS y el registro de horarios durante el City Tour.
       </p>
-      <div class="info-box-tech">
-        <strong>🛡️ Sistema Inteligente CuscoSafe:</strong><br>
-        Monitoreo heurístico y asistencia de turistas ante caídas de señal móvil en callejones coloniales (cañones urbanos), garantizando comunicación continua mediante persistencia local Store & Forward y geocercas poligonales Ray-Casting.
-      </div>
-      <p class="info-p" style="font-size: 11px; color: #718096; margin-top: 8px;">
-        🎓 Proyecto de Innovación Técnica SENATI · Dual CFP Cusco<br>
-        <strong>Desarrollador / Investigador:</strong> Franduxs
-      </p>
-      <button class="btn-close-modal" onclick="closeAgencyInfoModal()">Cerrar Ficha</button>
-    </div>
-  </div>
-
-  <!-- Modal Visor Realidad Virtual 360° Inmersivo (EPG YUYARIY VR) -->
-  <div id="vr-modal" class="modal-backdrop modal-hidden">
-    <div class="vr-modal-container">
-      <div class="vr-top-toolbar">
-        <div class="vr-brand-badge">
-          <img src="icons/icon-192.png" alt="YUYARIY" class="vr-badge-icon">
-          <span>YUYARIY VR 360°</span>
-        </div>
-        <div class="vr-actions">
-          <button class="btn-vr-tool" id="btn-vr-gyro" onclick="toggleVrGyro()" title="Activar Giroscopio Móvil">📱 Giroscopio</button>
-          <button class="btn-vr-tool" id="btn-vr-stereo" onclick="toggleVrStereo()" title="Modo Pantalla Dividida para Gafas VR">🥽 Gafas VR</button>
-          <button class="btn-vr-tool btn-vr-speak" onclick="narrateCurrentVrScene()" title="Escuchar Narración del Hito">🎙️ Narrar</button>
-          <button class="btn-vr-close" onclick="closeVrModal()">✕</button>
-        </div>
-      </div>
-
-      <!-- VR Viewport & Canvas -->
-      <div class="vr-viewport-wrapper" id="vr-viewport">
-        <canvas id="vr-canvas"></canvas>
-        <div class="vr-crosshair" id="vr-crosshair"></div>
-        <div class="vr-hint-overlay" id="vr-hint">
-          👆 Arrastra la pantalla o gira tu teléfono en 360°
-        </div>
-      </div>
-
-      <!-- VR Scene Info & Milestone Tabs -->
-      <div class="vr-bottom-bar">
-        <div class="vr-scene-info">
-          <h4 id="vr-scene-title">Qoricancha · Templo del Sol</h4>
-          <p id="vr-scene-desc">Reconstrucción arqueológica en Realidad Virtual del centro ceremonial inca más sagrado.</p>
-        </div>
-        <div class="vr-tabs">
-          <button class="vr-tab-btn vr-tab-active" onclick="switchVrScene('qoricancha', this)">Qoricancha</button>
-          <button class="vr-tab-btn" onclick="switchVrScene('plazaDeArmas', this)">Plaza de Armas</button>
-          <button class="vr-tab-btn" onclick="switchVrScene('sacsayhuaman', this)">Sacsayhuamán</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Cámara Realidad Aumentada (AR Viewfinder EPG YUYARIY) -->
-  <div id="ar-modal" class="modal-backdrop modal-hidden">
-    <div class="ar-modal-container">
-      <div class="ar-top-toolbar">
-        <div class="ar-brand-badge">
-          <img src="icons/icon-192.png" alt="YUYARIY" class="ar-badge-icon">
-          <span>AR YUYARIY · Cámara Guía</span>
-        </div>
-        <div class="ar-actions">
-          <button class="btn-ar-tool" id="btn-ar-torch" onclick="toggleArTorch()" title="Linterna">🔦</button>
-          <button class="btn-ar-tool" onclick="takeArTourSnapshot()" title="Tomar foto de recuerdo con marco">📸 Foto</button>
-          <button class="btn-ar-close" onclick="closeArModal()">✕</button>
-        </div>
-      </div>
-
-      <!-- AR Tape & Compass -->
-      <div class="ar-compass-tape">
-        <div class="ar-tape-indicator">▼ <span id="ar-tape-indicator-text">0° N</span></div>
-        <div class="ar-tape-track" id="ar-tape-track"></div>
-      </div>
-
-      <!-- AR Viewport -->
-      <div class="ar-viewport" id="ar-viewport">
-        <video id="ar-video" autoplay playsinline muted></video>
-        <canvas id="ar-overlay-canvas"></canvas>
-
-        <!-- Sensor / Camera Fallback Status Banner -->
-        <div id="ar-camera-banner" class="ar-camera-banner hidden">
-          <div class="ar-banner-icon">📷</div>
-          <div class="ar-banner-text">
-            <strong id="ar-banner-title">Modo Visión Sintética AR</strong>
-            <p id="ar-banner-desc">Sensor de cámara física no disponible.</p>
-          </div>
-          <button type="button" id="btn-ar-retry" class="btn-ar-retry" onclick="retryArCamera()">Reintentar</button>
-        </div>
-
-        <!-- Floating Holographic Reticle -->
-        <div class="ar-crosshair-reticle">
-          <div class="ar-crosshair-circle"></div>
-          <div class="ar-crosshair-dot"></div>
-          <div class="ar-crosshair-lines"></div>
-        </div>
-
-        <!-- Floating AR Landmark Cards (Repositioned by compass azimuth) -->
-        <div class="ar-floating-landmarks" id="ar-floating-landmarks"></div>
-
-        <!-- AR Bottom HUD Card -->
-        <div class="ar-bottom-card" id="ar-bottom-card">
-          <div class="ar-target-badge" id="ar-target-badge">🎯 Enfocando Hito Histórico</div>
-          <div class="ar-target-info">
-            <h4 id="ar-target-title">Plaza de Armas (Huacaypata)</h4>
-            <p id="ar-target-dist">Distancia: 120m · Rumbo: 45° NE</p>
-          </div>
-          <div class="ar-target-actions">
-            <button class="btn-ar-speak" onclick="narrateArTarget()">🎙️ Narrar</button>
-            <button class="btn-ar-vr" onclick="openVrModalFromAr()">🥽 Ver VR</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Salud, Soroche y Prevención de Altitud en Cusco -->
-  <div id="altitude-modal" class="modal-backdrop modal-hidden">
-    <div class="info-modal-card">
-      <div class="altitude-gauge-card">
-        <div class="altitude-num">3,399</div>
-        <div class="altitude-unit">metros sobre el nivel del mar (Cusco)</div>
-        <div class="altitude-badge">🟢 Presión Estable · Monitoreo Preventivo</div>
-      </div>
-
-      <h3 style="color: var(--color-slate); font-size: 15px; margin: 12px 0 6px 0; font-weight: 800;">
-        🏔️ Prevención de Mal de Altura (Soroche)
-      </h3>
       <p class="info-p">
-        Debido a la altitud del Cusco, la concentración efectiva de oxígeno es ~68%. Para disfrutar tu City Tour VR de EPG YUYARIY con total bienestar:
+        El GPS e internet pueden presentar interrupciones; el sistema no sustituye llamadas telefónicas, mensajería por WhatsApp ni la búsqueda presencial del equipo en campo.
       </p>
-      <ul style="font-size: 12px; color: #4A5568; line-height: 1.6; margin-left: 18px; margin-bottom: 12px;">
-        <li>💧 <strong>Hidratación constante:</strong> Bebe agua en pequeños sorbos.</li>
-        <li>🍵 <strong>Mate de coca o muña:</strong> Facilita la oxigenación y digestión.</li>
-        <li>🚶 <strong>Caminar a paso pausado:</strong> Evita esfuerzos súbitos en callejones empinados.</li>
-        <li>🥽 <strong>Pausa con lentes VR:</strong> Si sientes mareo cinético, descansa 2 minutos.</li>
-      </ul>
-
-      <div class="info-box-tech" style="border-left-color: var(--color-safe);">
-        <strong>📞 Asistencia Médica y de Emergencia en Cusco:</strong><br>
-        • Policía de Turismo Cusco: <a href="tel:084249654" style="color: var(--color-slate); font-weight: 700;">(084) 249654</a><br>
-        • Ambulancias SAMU: <a href="tel:106" style="color: var(--color-slate); font-weight: 700;">106</a><br>
-        • Clínica Pardo Cusco: <a href="tel:084240387" style="color: var(--color-slate); font-weight: 700;">(084) 240387</a> (Av. de la Cultura 710)
+      <div class="modal-actions" style="margin-top: 12px;">
+        <button type="button" id="btn-demo-reset" class="btn btn-outline">Restablecer datos de demostración</button>
+        <button type="button" id="btn-close-agency" class="btn btn-primary">Cerrar</button>
       </div>
-
-      <button class="btn-close-modal" onclick="closeAltitudeModal()">Cerrar</button>
     </div>
   </div>
 
-  <!-- Bottom Navigation Bar (iOS Style) -->
-  <nav class="bottom-nav">
-    <button class="nav-btn nav-active" onclick="switchTab('tourist', this)">
-      <span class="nav-icon">🧭</span>
-      <span class="nav-label">Turista</span>
-    </button>
-    <button class="nav-btn" onclick="switchTab('operator', this)">
-      <span class="nav-icon">🛡️</span>
-      <span class="nav-label">Operador</span>
-    </button>
-    <button class="nav-btn" onclick="switchTab('tests', this)">
-      <span class="nav-icon">🧪</span>
-      <span class="nav-label">Pruebas</span>
-    </button>
+  <!-- Bottom Navigation (Exactamente 3 Roles de la Tesis) -->
+  <nav class="bottom-nav" aria-label="Navegación por rol">
+    <div class="bottom-nav-inner">
+      <button type="button" class="nav-btn nav-active" data-role="tourist" aria-current="page">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+        </span>
+        <span class="nav-label">Turista</span>
+      </button>
+      <button type="button" class="nav-btn" data-role="technician">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/></svg>
+        </span>
+        <span class="nav-label">Técnico</span>
+      </button>
+      <button type="button" class="nav-btn" data-role="reservas">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="12" y2="17"/></svg>
+        </span>
+        <span class="nav-label">Reservas</span>
+      </button>
+    </div>
   </nav>
 
-  <!-- MapLibre GL Vector Engine & Leaflet JS -->
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=20261002-v8"></script>
+  <script src="app.js?v=20261126-v10"></script>
 </body>
 </html>

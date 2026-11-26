@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -7,7 +6,7 @@ import 'package:sqflite/sqflite.dart';
 /// urbanos de piedra del Centro Histórico de Cusco donde la señal 4G/datos es discontinua.
 class DatabaseHelper {
   static const String _dbName = 'cuscosafe_local.db';
-  static const int _dbVersion = 1;
+  static const int _dbVersion = 2;
 
   // Nombres de Tablas
   static const String tableLocations = 'offline_locations';
@@ -28,10 +27,11 @@ class DatabaseHelper {
     final String dbPath = await getDatabasesPath();
     final String path = join(dbPath, _dbName);
 
-    return await openDatabase(
+    return openDatabase(
       path,
       version: _dbVersion,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
   }
 
@@ -61,8 +61,12 @@ class DatabaseHelper {
         longitude REAL NOT NULL,
         battery_level INTEGER,
         timestamp INTEGER NOT NULL,
-        status TEXT NOT NULL, -- PENDING, ACKNOWLEDGED, RESOLVED
-        is_synced INTEGER NOT NULL DEFAULT 0
+        status TEXT NOT NULL,
+        is_synced INTEGER NOT NULL DEFAULT 0,
+        remote_id TEXT,
+        attended_by TEXT,
+        attended_at INTEGER,
+        was_offline_captured INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -75,6 +79,30 @@ class DatabaseHelper {
     );
   }
 
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      final List<Map<String, dynamic>> columns =
+          await db.rawQuery('PRAGMA table_info($tableSosEvents);');
+      final Set<String> existingNames =
+          columns.map((c) => c['name']?.toString() ?? '').toSet();
+
+      final Map<String, String> newColumns = <String, String>{
+        'remote_id': 'TEXT',
+        'attended_by': 'TEXT',
+        'attended_at': 'INTEGER',
+        'was_offline_captured': 'INTEGER NOT NULL DEFAULT 0',
+      };
+
+      for (final entry in newColumns.entries) {
+        if (!existingNames.contains(entry.key)) {
+          await db.execute(
+            'ALTER TABLE $tableSosEvents ADD COLUMN ${entry.key} ${entry.value};',
+          );
+        }
+      }
+    }
+  }
+
   // ==========================================
   // OPERACIONES CRUD: POSICIONES GPS
   // ==========================================
@@ -82,43 +110,54 @@ class DatabaseHelper {
   /// Inserta una nueva lectura de ubicación capturada en segundo plano
   Future<int> insertLocation(Map<String, dynamic> locationData) async {
     final Database db = await database;
-    return await db.insert(
+    return db.insert(
       tableLocations,
       locationData,
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
-  /// Retorna puntos pendientes de sincronización hacia Firebase
+  /// Retorna puntos pendientes de sincronización hacia el backend REST
   Future<List<Map<String, dynamic>>> getUnsyncedLocations({int limit = 50}) async {
     final Database db = await database;
-    return await db.query(
+    return db.query(
       tableLocations,
       where: 'is_synced = ?',
-      whereArgs: [0],
+      whereArgs: <Object?>[0],
       orderBy: 'timestamp ASC',
       limit: limit,
     );
   }
 
-  /// Marca registros como sincronizados después de transmitirlos con éxito a Firestore
+  /// Retorna el conteo exacto de puntos pendientes de sincronización
+  Future<int> getUnsyncedLocationsCount() async {
+    final Database db = await database;
+    final List<Map<String, dynamic>> result = await db.rawQuery(
+      'SELECT COUNT(*) FROM $tableLocations WHERE is_synced = 0;',
+    );
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  /// Marca registros como sincronizados después de transmitirlos con éxito al servidor
   Future<int> markLocationsAsSynced(List<int> ids) async {
     if (ids.isEmpty) return 0;
     final Database db = await database;
-    return await db.update(
+    final String placeholders = List<String>.filled(ids.length, '?').join(',');
+    return db.update(
       tableLocations,
-      {'is_synced': 1},
-      where: 'id IN (${ids.join(',')})',
+      <String, Object?>{'is_synced': 1},
+      where: 'id IN ($placeholders)',
+      whereArgs: ids,
     );
   }
 
   /// Depuración preventiva de datos antiguos ya sincronizados (>48 horas) para liberar memoria
   Future<int> purgeOldSyncedLocations(int olderThanTimestamp) async {
     final Database db = await database;
-    return await db.delete(
+    return db.delete(
       tableLocations,
       where: 'is_synced = 1 AND timestamp < ?',
-      whereArgs: [olderThanTimestamp],
+      whereArgs: <Object?>[olderThanTimestamp],
     );
   }
 
@@ -129,7 +168,7 @@ class DatabaseHelper {
   /// Registra el evento SOS inmediatamente de forma local
   Future<int> insertSosEvent(Map<String, dynamic> sosData) async {
     final Database db = await database;
-    return await db.insert(
+    return db.insert(
       tableSosEvents,
       sosData,
       conflictAlgorithm: ConflictAlgorithm.replace,
@@ -139,22 +178,82 @@ class DatabaseHelper {
   /// Retorna eventos SOS pendientes de envío
   Future<List<Map<String, dynamic>>> getUnsyncedSosEvents() async {
     final Database db = await database;
-    return await db.query(
+    return db.query(
       tableSosEvents,
       where: 'is_synced = ?',
-      whereArgs: [0],
+      whereArgs: <Object?>[0],
       orderBy: 'timestamp ASC',
     );
   }
 
-  /// Marca un evento SOS como sincronizado
-  Future<int> markSosEventAsSynced(int id) async {
+  /// Retorna el último evento SOS local registrado para un turista
+  Future<Map<String, dynamic>?> getLatestSosEventForUser(String userId) async {
     final Database db = await database;
-    return await db.update(
+    final List<Map<String, dynamic>> rows = await db.query(
       tableSosEvents,
-      {'is_synced': 1},
+      where: 'user_id = ?',
+      whereArgs: <Object?>[userId],
+      orderBy: 'timestamp DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first;
+  }
+
+  /// Marca un evento SOS como sincronizado y opcionalmente guarda su remote_id y estado
+  Future<int> markSosEventAsSynced(
+    int id, {
+    String? remoteId,
+    String status = 'SENT',
+  }) async {
+    final Database db = await database;
+    return db.update(
+      tableSosEvents,
+      <String, Object?>{
+        'is_synced': 1,
+        'status': status,
+        if (remoteId != null) 'remote_id': remoteId,
+      },
       where: 'id = ?',
-      whereArgs: [id],
+      whereArgs: <Object?>[id],
+    );
+  }
+
+  /// Actualiza el estado local de atención SOS a partir de la respuesta del servidor
+  Future<int> updateSosEventFromRemote({
+    required String userId,
+    String? remoteId,
+    required String status,
+    String? attendedBy,
+    DateTime? attendedAt,
+  }) async {
+    final Database db = await database;
+    final Map<String, Object?> values = <String, Object?>{
+      'status': status,
+      'is_synced': 1,
+      if (remoteId != null) 'remote_id': remoteId,
+      if (attendedBy != null) 'attended_by': attendedBy,
+      if (attendedAt != null) 'attended_at': attendedAt.millisecondsSinceEpoch,
+    };
+
+    if (remoteId != null && remoteId.isNotEmpty) {
+      final int updatedByRemote = await db.update(
+        tableSosEvents,
+        values,
+        where: 'remote_id = ?',
+        whereArgs: <Object?>[remoteId],
+      );
+      if (updatedByRemote > 0) return updatedByRemote;
+    }
+
+    final Map<String, dynamic>? latest = await getLatestSosEventForUser(userId);
+    if (latest == null || latest['id'] == null) return 0;
+
+    return db.update(
+      tableSosEvents,
+      values,
+      where: 'id = ?',
+      whereArgs: <Object?>[latest['id']],
     );
   }
 

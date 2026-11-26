@@ -1,24 +1,53 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/ai/heuristic_anomaly_detector.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/tour_coordinates.dart';
+import '../../../../core/database/database_helper.dart';
+import '../../../../core/network/cuscosafe_api_client.dart';
+import '../../../emergency/data/models/sos_alert_model.dart';
 import '../../../emergency/presentation/widgets/sos_one_touch_button.dart';
 import '../../../tracking/data/datasources/sync_dispatcher.dart';
 import '../../../tracking/presentation/services/location_tracking_service.dart';
+
+class _TouristRosterOption {
+  final String id;
+  final String tourId;
+  final String name;
+
+  const _TouristRosterOption({
+    required this.id,
+    required this.tourId,
+    required this.name,
+  });
+}
 
 class TouristHomeScreen extends StatefulWidget {
   final String tourId;
   final String userId;
   final String touristName;
+  final bool showMapTiles;
+  final CuscosafeApiClient? apiClient;
+  final DatabaseHelper? dbHelper;
+  final void Function(String action, String target)? onAlternativeContactTap;
+  final Future<LatLng?> Function()? sosLocationResolver;
+  final Future<void> Function(SosAlertModel model)? persistSosAlert;
 
   const TouristHomeScreen({
     super.key,
-    this.tourId = 'TOUR_CITY_001',
-    this.userId = 'TURISTA_DEMO_01',
-    this.touristName = 'Turista Invitado',
+    this.tourId = 'grupo-a',
+    this.userId = 'T-A1',
+    this.touristName = 'Mateo Paredes',
+    this.showMapTiles = true,
+    this.apiClient,
+    this.dbHelper,
+    this.onAlternativeContactTap,
+    this.sosLocationResolver,
+    this.persistSosAlert,
   });
 
   @override
@@ -26,43 +55,446 @@ class TouristHomeScreen extends StatefulWidget {
 }
 
 class _TouristHomeScreenState extends State<TouristHomeScreen> {
+  static const List<_TouristRosterOption> _defaultRoster = <_TouristRosterOption>[
+    _TouristRosterOption(id: 'T-A1', tourId: 'grupo-a', name: 'Mateo Paredes'),
+    _TouristRosterOption(id: 'T-A2', tourId: 'grupo-a', name: 'Ana García'),
+    _TouristRosterOption(id: 'T-A3', tourId: 'grupo-a', name: 'Luis Mendoza'),
+    _TouristRosterOption(id: 'T-A4', tourId: 'grupo-a', name: 'Sofía Torres'),
+    _TouristRosterOption(id: 'T-B1', tourId: 'grupo-b', name: 'Diego Rojas'),
+    _TouristRosterOption(id: 'T-B2', tourId: 'grupo-b', name: 'Valeria Vega'),
+  ];
+
   final MapController _mapController = MapController();
+
+  late String _selectedTouristId;
+  late String _selectedTourId;
+  late String _selectedTouristName;
+
+  String _tourName = 'City Tour VR — Grupo A';
+  String _tourStatus = 'activo';
+  String _currentPointName = 'Sacsayhuamán';
+  bool _serverOnline = false;
+  bool _isLoadingRemote = false;
+
+  LatLng? _serverLocation;
+  DateTime? _serverCapturedAt;
+  DateTime? _serverReceivedAt;
+  int? _serverAccuracy;
+
+  SosWorkflowState? _sosStatusOverride;
+  String? _sosDetail;
+
+  CuscosafeApiClient get _apiClient =>
+      widget.apiClient ?? context.read<SyncDispatcher>().apiClient;
+
+  DatabaseHelper get _dbHelper => widget.dbHelper ?? DatabaseHelper.instance;
 
   @override
   void initState() {
     super.initState();
+    _selectedTouristId = widget.userId;
+    _selectedTourId = widget.tourId;
+    _selectedTouristName = widget.touristName;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Iniciar el rastreo automático y el despachador al cargar la vista
-      context.read<LocationTrackingService>().startTracking(
-            tourId: widget.tourId,
-            userId: widget.userId,
-          );
+      if (!mounted) return;
+      // Procedimiento B: NO iniciar rastreo GPS automático sin consentimiento explícito.
       context.read<SyncDispatcher>().initialize();
+      _loadTouristState();
     });
+  }
+
+  String _formatTime(DateTime? dt) {
+    if (dt == null) return 'Sin registro';
+    final DateTime local = dt.toLocal();
+    final String hh = local.hour.toString().padLeft(2, '0');
+    final String mm = local.minute.toString().padLeft(2, '0');
+    final String ss = local.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss';
+  }
+
+  Future<void> _loadTouristState() async {
+    if (_isLoadingRemote) return;
+    setState(() => _isLoadingRemote = true);
+
+    final LocationTrackingService trackingService =
+        context.read<LocationTrackingService>();
+    final SyncDispatcher syncDispatcher = context.read<SyncDispatcher>();
+
+    Map<String, dynamic>? serverData;
+    try {
+      serverData = await _apiClient.fetchState(
+        role: 'tourist',
+        touristId: _selectedTouristId,
+      );
+      _serverOnline = true;
+      syncDispatcher.setOnlineStatus(true);
+    } catch (_) {
+      _serverOnline = false;
+    }
+
+    Map<String, dynamic>? latestLocalSos;
+    try {
+      latestLocalSos =
+          await _dbHelper.getLatestSosEventForUser(_selectedTouristId);
+    } catch (_) {
+      latestLocalSos = null;
+    }
+
+    if (!mounted) return;
+
+    if (serverData != null) {
+      final Map<String, dynamic> tourMap = serverData['tour'] is Map
+          ? Map<String, dynamic>.from(serverData['tour'] as Map)
+          : <String, dynamic>{};
+      final Map<String, dynamic> touristMap = serverData['tourist'] is Map
+          ? Map<String, dynamic>.from(serverData['tourist'] as Map)
+          : <String, dynamic>{};
+
+      final bool serverConsent = touristMap['consentAuthorized'] == true;
+      final String serverTourStatus =
+          tourMap['status']?.toString() ?? _tourStatus;
+
+      if (serverTourStatus == 'finalizado') {
+        if (trackingService.hasConsent || trackingService.isTracking) {
+          await trackingService.stopTracking();
+        }
+      } else if (serverConsent != trackingService.hasConsent &&
+          !trackingService.isTracking) {
+        trackingService.setConsentState(serverConsent);
+      }
+
+      final Map<String, dynamic>? lastLoc = touristMap['lastLocation'] is Map
+          ? Map<String, dynamic>.from(touristMap['lastLocation'] as Map)
+          : null;
+
+      final List<dynamic> remoteAlerts = serverData['sosAlerts'] is List
+          ? serverData['sosAlerts'] as List<dynamic>
+          : const <dynamic>[];
+
+      Map<String, dynamic>? latestRemoteSos;
+      if (remoteAlerts.isNotEmpty && remoteAlerts.first is Map) {
+        latestRemoteSos = Map<String, dynamic>.from(remoteAlerts.first as Map);
+        final String remoteStatus =
+            latestRemoteSos['status']?.toString() ?? 'enviada_recibida';
+        if (remoteStatus == 'atendida') {
+          try {
+            await _dbHelper.updateSosEventFromRemote(
+              userId: _selectedTouristId,
+              remoteId: latestRemoteSos['id']?.toString(),
+              status: 'RESOLVED',
+              attendedBy: latestRemoteSos['attendedBy']?.toString(),
+              attendedAt: latestRemoteSos['attendedAt'] != null
+                  ? DateTime.tryParse(latestRemoteSos['attendedAt'].toString())
+                  : null,
+            );
+            latestLocalSos =
+                await _dbHelper.getLatestSosEventForUser(_selectedTouristId);
+          } catch (_) {
+            // Ignorar si SQLite no está disponible en pruebas.
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _tourName = tourMap['name']?.toString() ?? _tourName;
+        _tourStatus = serverTourStatus;
+        _currentPointName =
+            tourMap['currentPointName']?.toString() ?? _currentPointName;
+        _selectedTourId =
+            touristMap['tourId']?.toString() ?? _selectedTourId;
+        _selectedTouristName =
+            touristMap['name']?.toString() ?? _selectedTouristName;
+
+        if (lastLoc != null &&
+            lastLoc['lat'] != null &&
+            lastLoc['lng'] != null &&
+            serverConsent &&
+            serverTourStatus != 'finalizado') {
+          _serverLocation = LatLng(
+            (lastLoc['lat'] as num).toDouble(),
+            (lastLoc['lng'] as num).toDouble(),
+          );
+          _serverCapturedAt = lastLoc['capturedAt'] != null
+              ? DateTime.tryParse(lastLoc['capturedAt'].toString())
+              : null;
+          _serverReceivedAt = lastLoc['receivedAt'] != null
+              ? DateTime.tryParse(lastLoc['receivedAt'].toString())
+              : null;
+          _serverAccuracy = (lastLoc['accuracy'] as num?)?.round();
+        } else {
+          _serverLocation = null;
+          _serverCapturedAt = null;
+          _serverReceivedAt = null;
+          _serverAccuracy = null;
+        }
+
+        _applyResolvedSosState(
+          latestLocalSos: latestLocalSos,
+          latestRemoteSos: latestRemoteSos,
+        );
+      });
+    } else {
+      setState(() {
+        _applyResolvedSosState(
+          latestLocalSos: latestLocalSos,
+          latestRemoteSos: null,
+        );
+      });
+    }
+
+    if (mounted) {
+      setState(() => _isLoadingRemote = false);
+    }
+  }
+
+  void _applyResolvedSosState({
+    required Map<String, dynamic>? latestLocalSos,
+    required Map<String, dynamic>? latestRemoteSos,
+  }) {
+    final bool hasUnsyncedLocal =
+        latestLocalSos != null && (latestLocalSos['is_synced'] as int? ?? 0) == 0;
+
+    if (hasUnsyncedLocal) {
+      _sosStatusOverride = SosWorkflowState.pending;
+      _sosDetail =
+          'Guardada localmente como Pendiente de envío. Usa llamada, WhatsApp o aviso presencial.';
+      return;
+    }
+
+    if (latestRemoteSos != null) {
+      final String status = latestRemoteSos['status']?.toString() ?? '';
+      final String id = latestRemoteSos['id']?.toString() ?? '';
+      if (status == 'atendida') {
+        final String by = latestRemoteSos['attendedBy']?.toString() ?? 'Técnico';
+        final DateTime? at = latestRemoteSos['attendedAt'] != null
+            ? DateTime.tryParse(latestRemoteSos['attendedAt'].toString())
+            : null;
+        _sosStatusOverride = SosWorkflowState.attended;
+        _sosDetail = 'Atendida ($id) por $by a las ${_formatTime(at)}.';
+      } else {
+        final DateTime? rec = latestRemoteSos['receivedAt'] != null
+            ? DateTime.tryParse(latestRemoteSos['receivedAt'].toString())
+            : null;
+        _sosStatusOverride = SosWorkflowState.sentOrReceived;
+        _sosDetail = 'Recibida en control ($id) a las ${_formatTime(rec)}.';
+      }
+      return;
+    }
+
+    if (latestLocalSos != null) {
+      final String localStatus = latestLocalSos['status']?.toString() ?? '';
+      if (localStatus == 'RESOLVED') {
+        final String by = latestLocalSos['attended_by']?.toString() ?? 'Técnico';
+        _sosStatusOverride = SosWorkflowState.attended;
+        _sosDetail = 'Atendida por $by.';
+      } else {
+        _sosStatusOverride = SosWorkflowState.sentOrReceived;
+        _sosDetail = 'Sincronizada con el servidor.';
+      }
+      return;
+    }
+
+    _sosStatusOverride = null;
+    _sosDetail = null;
+  }
+
+  Future<void> _onSelectTourist(String? newId) async {
+    if (newId == null || newId == _selectedTouristId) return;
+    final _TouristRosterOption chosen = _defaultRoster.firstWhere(
+      (t) => t.id == newId,
+      orElse: () => _defaultRoster.first,
+    );
+
+    final LocationTrackingService trackingService =
+        context.read<LocationTrackingService>();
+    if (trackingService.isTracking || trackingService.hasConsent) {
+      await trackingService.stopTracking();
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _selectedTouristId = chosen.id;
+      _selectedTourId = chosen.tourId;
+      _selectedTouristName = chosen.name;
+      _serverLocation = null;
+      _serverCapturedAt = null;
+      _serverReceivedAt = null;
+      _serverAccuracy = null;
+      _sosStatusOverride = null;
+      _sosDetail = null;
+    });
+
+    await _loadTouristState();
+  }
+
+  Future<void> _toggleConsent(
+    LocationTrackingService trackingService,
+    SyncDispatcher syncDispatcher,
+  ) async {
+    if (_tourStatus == 'finalizado') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('El tour ha finalizado; el seguimiento está cerrado.'),
+        ),
+      );
+      return;
+    }
+
+    final bool currentlyActive =
+        trackingService.hasConsent || trackingService.isTracking;
+    final bool nextAuthorized = !currentlyActive;
+
+    try {
+      await _apiClient.setTouristConsent(
+        touristId: _selectedTouristId,
+        authorized: nextAuthorized,
+      );
+      syncDispatcher.setOnlineStatus(true);
+    } on CuscosafeApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      if (e.statusCode == 403) {
+        await _loadTouristState();
+        return;
+      }
+    } catch (_) {
+      // Sin conexión: permitir activar/revocar localmente para operación offline-first.
+    }
+
+    if (!mounted) return;
+    if (!nextAuthorized) {
+      await trackingService.stopTracking();
+      if (!mounted) return;
+      setState(() {
+        _serverLocation = null;
+        _serverCapturedAt = null;
+        _serverReceivedAt = null;
+        _serverAccuracy = null;
+      });
+      await _loadTouristState();
+      return;
+    }
+
+    final bool started = await trackingService.startTracking(
+      tourId: _selectedTourId,
+      userId: _selectedTouristId,
+      onPointCaptured: () async {
+        await syncDispatcher.refreshPendingCount();
+        if (syncDispatcher.isOnline) {
+          await syncDispatcher.syncPendingData();
+        }
+      },
+    );
+
+    if (!started && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Consentimiento activo. GPS de hardware no disponible: puedes usar "Capturar punto de prueba".',
+          ),
+        ),
+      );
+    }
+
+    await _loadTouristState();
+  }
+
+  Future<void> _captureManualPoint(
+    LocationTrackingService trackingService,
+    SyncDispatcher syncDispatcher,
+  ) async {
+    if (!trackingService.hasConsent || _tourStatus == 'finalizado') return;
+
+    final bool captured = await trackingService.captureManualPoint(
+      tourId: _selectedTourId,
+      userId: _selectedTouristId,
+      onPointCaptured: () => syncDispatcher.refreshPendingCount(),
+    );
+
+    if (!captured || !mounted) return;
+
+    if (syncDispatcher.isOnline) {
+      await syncDispatcher.syncPendingData();
+      await _loadTouristState();
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          syncDispatcher.isOnline
+              ? 'Punto capturado y sincronizado. Pendientes SQLite: ${syncDispatcher.pendingLocationsCount}.'
+              : 'Punto guardado en SQLite (pendientes: ${syncDispatcher.pendingLocationsCount}).',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleAlternativeContact(String action, String target) async {
+    if (widget.onAlternativeContactTap != null) {
+      widget.onAlternativeContactTap!(action, target);
+    }
+
+    try {
+      await Clipboard.setData(ClipboardData(text: target));
+    } catch (_) {
+      // Ignorar si clipboard no está disponible.
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$action: $target (copiado al portapapeles).'),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final trackingService = context.watch<LocationTrackingService>();
-    final syncDispatcher = context.watch<SyncDispatcher>();
+    final LocationTrackingService trackingService =
+        context.watch<LocationTrackingService>();
+    final SyncDispatcher syncDispatcher = context.watch<SyncDispatcher>();
+    final Position? currentPosition = trackingService.currentPosition;
+    final bool consentActive =
+        trackingService.hasConsent || trackingService.isTracking;
+    final bool isTourFinished = _tourStatus == 'finalizado';
 
-    final LatLng currentLatLng = trackingService.currentPosition != null
-        ? LatLng(
-            trackingService.currentPosition!.latitude,
-            trackingService.currentPosition!.longitude,
-          )
-        : TourCoordinates.plazaDeArmas;
+    final LatLng? touristLatLng = !consentActive || isTourFinished
+        ? null
+        : (currentPosition != null
+            ? LatLng(currentPosition.latitude, currentPosition.longitude)
+            : _serverLocation);
+
+    final DateTime? effectiveCapturedAt =
+        trackingService.lastCapturedAt ?? _serverCapturedAt;
 
     return Scaffold(
       appBar: AppBar(
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        backgroundColor: AppColors.corporateSlate,
         leading: Padding(
           padding: const EdgeInsets.all(8.0),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              'assets/icons/icon-192.png',
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.primaryIncaGold, width: 1),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.asset(
+                'assets/icons/icon-192.png',
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.shield_outlined,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
             ),
           ),
         ),
@@ -71,28 +503,49 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
           children: [
             const Text(
               'CuscoSafe · City Tour',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.white),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: Colors.white,
+              ),
             ),
             Text(
-              'EPG YUYARIY S.A.C. · ${widget.touristName}',
-              style: const TextStyle(fontSize: 11.5, color: AppColors.primaryIncaGold, fontWeight: FontWeight.w600),
+              'EPG YUYARIY S.A.C. · $_selectedTouristName',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.primaryIncaGold,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
-        backgroundColor: AppColors.corporateSlate,
         actions: [
           IconButton(
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            tooltip: 'Actualizar estado',
+            onPressed: _loadTouristState,
+          ),
+          IconButton(
             icon: Icon(
-              syncDispatcher.isOnline ? Icons.cloud_done : Icons.cloud_off,
-              color: syncDispatcher.isOnline ? Colors.white : AppColors.statusWarning,
+              syncDispatcher.isOnline || _serverOnline
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_off_outlined,
+              color: syncDispatcher.isOnline || _serverOnline
+                  ? Colors.white
+                  : AppColors.statusWarning,
             ),
-            tooltip: syncDispatcher.isOnline ? 'Conectado a la nube' : 'Modo Offline (Store & Forward)',
-            onPressed: () {
+            tooltip: syncDispatcher.isOnline
+                ? 'Conectado'
+                : 'Modo Offline (Store & Forward)',
+            onPressed: () async {
+              await syncDispatcher.syncPendingData();
+              await _loadTouristState();
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
                     syncDispatcher.isOnline
-                        ? 'En línea. Todos los datos están sincronizados con la agencia.'
+                        ? 'En línea. Pendientes en SQLite: ${syncDispatcher.pendingLocationsCount}.'
                         : 'Sin señal de datos. ${syncDispatcher.pendingLocationsCount} puntos guardados en SQLite.',
                   ),
                 ),
@@ -101,162 +554,536 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
           ),
         ],
       ),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
         children: [
-          // 1. Mapa Gratuito OpenStreetMap (Sustituto de Google Maps API)
-          Positioned.fill(
-            child: FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: currentLatLng,
-                initialZoom: 15.5,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.yuyariy.cuscosafe.app',
-                  maxZoom: 19,
-                ),
-                // Polígono de Geocercado Seguro del City Tour
-                PolygonLayer(
-                  polygons: [
-                    Polygon(
-                      points: TourCoordinates.cityTourSafePolygon,
-                      color: AppColors.primaryIncaGold.withOpacity(0.18),
-                      borderColor: AppColors.primaryIncaGold,
-                      borderStrokeWidth: 2.5,
-                      isFilled: true,
-                    ),
-                  ],
-                ),
-                // Marcadores de Hitos del Tour y Posición del Turista
-                MarkerLayer(
-                  markers: [
-                    // Hitos del Tour
-                    _buildLandmarkMarker(TourCoordinates.qoricancha, 'Qoricancha', Icons.temple_buddhist),
-                    _buildLandmarkMarker(TourCoordinates.plazaDeArmas, 'Plaza de Armas', Icons.account_balance),
-                    _buildLandmarkMarker(TourCoordinates.mercadoSanPedro, 'San Pedro', Icons.storefront),
-                    _buildLandmarkMarker(TourCoordinates.sacsayhuaman, 'Sacsayhuamán', Icons.terrain),
-                    _buildLandmarkMarker(TourCoordinates.yuyariyOffice, 'YUYARIY VR', Icons.vrpano, color: AppColors.primaryIncaGold),
+          _buildTouristSelectorCard(isTourFinished),
+          const SizedBox(height: 6),
+          _buildAnomalyBanner(trackingService.lastAnomaly),
+          const SizedBox(height: 6),
+          _buildConsentAndFreshnessCard(
+            consentActive: consentActive,
+            isTourFinished: isTourFinished,
+            effectiveCapturedAt: effectiveCapturedAt,
+            trackingService: trackingService,
+            syncDispatcher: syncDispatcher,
+          ),
+          const SizedBox(height: 6),
+          _buildMapCard(touristLatLng),
+          const SizedBox(height: 6),
+          SosOneTouchButton(
+            tourId: _selectedTourId,
+            userId: _selectedTouristId,
+            isOnline: syncDispatcher.isOnline || _serverOnline,
+            enabled: !isTourFinished,
+            statusOverride: _sosStatusOverride,
+            statusDetail: _sosDetail,
+            locationResolver: widget.sosLocationResolver,
+            persistAlert: widget.persistSosAlert,
+            onAlertTriggered: () async {
+              await syncDispatcher.syncPendingData();
+              await _loadTouristState();
+            },
+          ),
+          const SizedBox(height: 6),
+          _buildAlternativeContactsCard(touristLatLng),
+        ],
+      ),
+    );
+  }
 
-                    // Marcador de la posición actual del turista
-                    Marker(
-                      point: currentLatLng,
-                      width: 50,
-                      height: 50,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryBurgundy,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 3),
-                          boxShadow: const [
-                            BoxShadow(color: Colors.black26, blurRadius: 6),
-                          ],
+  Widget _buildTouristSelectorCard(bool isTourFinished) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  value: _defaultRoster.any((t) => t.id == _selectedTouristId)
+                      ? _selectedTouristId
+                      : _defaultRoster.first.id,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: 'Turista activo',
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    filled: true,
+                    fillColor: AppColors.surfaceLight,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide:
+                          const BorderSide(color: AppColors.borderLight, width: 1),
+                    ),
+                  ),
+                  items: _defaultRoster
+                      .map(
+                        (t) => DropdownMenuItem<String>(
+                          value: t.id,
+                          child: Text(
+                            '${t.id} · ${t.name} (${t.tourId})',
+                            style: const TextStyle(fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        child: const Icon(Icons.person_pin, color: Colors.white, size: 28),
-                      ),
-                    ),
-                  ],
+                      )
+                      .toList(),
+                  onChanged: _onSelectTourist,
                 ),
-              ],
-            ),
-          ),
-
-          // 2. Banner Superior: Diagnóstico Heurístico de IA
-          Positioned(
-            top: 16,
-            left: 16,
-            right: 16,
-            child: _buildAnomalyBanner(trackingService.lastAnomaly),
-          ),
-
-          // 3. Indicador Flotante de Modo Offline
-          if (!syncDispatcher.isOnline)
-            Positioned(
-              bottom: 170,
-              left: 20,
-              right: 20,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.darkStone.withOpacity(0.92),
-                  borderRadius: BorderRadius.circular(20),
+                  color: isTourFinished
+                      ? AppColors.surfaceLight
+                      : AppColors.statusSafe.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: isTourFinished
+                        ? AppColors.offlineGrey
+                        : AppColors.statusSafe,
+                    width: 1,
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.storage, color: AppColors.primaryIncaGold, size: 18),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Modo Offline: ${syncDispatcher.pendingLocationsCount} posiciones en SQLite',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                    ),
-                  ],
+                child: Text(
+                  isTourFinished ? 'Finalizado' : 'Activo',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isTourFinished
+                        ? AppColors.offlineGrey
+                        : AppColors.statusSafe,
+                  ),
                 ),
               ),
-            ),
-
-          // 4. Botón SOS Flotante (One-Touch)
-          Positioned(
-            bottom: 24,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: SosOneTouchButton(
-                tourId: widget.tourId,
-                userId: widget.userId,
-                onAlertTriggered: () {
-                  syncDispatcher.syncPendingData();
-                },
-              ),
-            ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$_tourName · Punto actual: $_currentPointName',
+            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildConsentAndFreshnessCard({
+    required bool consentActive,
+    required bool isTourFinished,
+    required DateTime? effectiveCapturedAt,
+    required LocationTrackingService trackingService,
+    required SyncDispatcher syncDispatcher,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                consentActive
+                    ? Icons.verified_user_outlined
+                    : Icons.privacy_tip_outlined,
+                size: 16,
+                color: consentActive
+                    ? AppColors.statusSafe
+                    : AppColors.corporateSlate,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  isTourFinished
+                      ? 'Tour finalizado: ubicación detenida'
+                      : (consentActive
+                          ? 'Consentimiento informado activo durante el tour'
+                          : 'Ubicación inactiva hasta consentimiento explícito'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: consentActive
+                      ? AppColors.surfaceLight
+                      : AppColors.corporateSlate,
+                  foregroundColor:
+                      consentActive ? AppColors.corporateSlate : Colors.white,
+                  side: const BorderSide(
+                    color: AppColors.corporateSlate,
+                    width: 1,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: isTourFinished
+                    ? null
+                    : () => _toggleConsent(trackingService, syncDispatcher),
+                child: Text(
+                  consentActive
+                      ? 'Revocar'
+                      : 'Autorizar ubicación durante el tour',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: AppColors.surfaceLight,
+                  foregroundColor: AppColors.corporateSlate,
+                  side: const BorderSide(
+                    color: AppColors.borderLight,
+                    width: 1,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: (consentActive && !isTourFinished)
+                    ? () => _captureManualPoint(trackingService, syncDispatcher)
+                    : null,
+                icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+                label: const Text(
+                  'Capturar punto de prueba',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            children: [
+              _buildFreshnessChip(
+                'Hora de captura: ${_formatTime(effectiveCapturedAt)}',
+              ),
+              _buildFreshnessChip(
+                'Última sincronización: ${_formatTime(syncDispatcher.lastSyncTime ?? _serverReceivedAt)}',
+              ),
+              if (_serverAccuracy != null)
+                _buildFreshnessChip('Precisión: ±$_serverAccuracy m'),
+              _buildFreshnessChip(
+                'Pendientes SQLite: ${syncDispatcher.pendingLocationsCount}',
+              ),
+              _buildFreshnessChip(
+                syncDispatcher.isOnline || _serverOnline
+                    ? 'Red: En línea'
+                    : 'Red: Offline',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMapCard(LatLng? touristLatLng) {
+    return SizedBox(
+      height: 200,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.borderLight, width: 1),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Stack(
+            children: [
+              FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: touristLatLng ?? TourCoordinates.plazaDeArmas,
+                  initialZoom: 13.4,
+                ),
+                children: [
+                  if (widget.showMapTiles)
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.yuyariy.cuscosafe',
+                      maxZoom: 19,
+                    ),
+                  PolygonLayer(
+                    polygons: [
+                      Polygon(
+                        points: TourCoordinates.cityTourSafePolygon,
+                        color: AppColors.primaryIncaGold.withOpacity(0.14),
+                        borderColor: AppColors.primaryIncaGold,
+                        borderStrokeWidth: 2,
+                        isFilled: true,
+                      ),
+                    ],
+                  ),
+                  MarkerLayer(
+                    markers: [
+                      ...TourCoordinates.officialComplexes.map(
+                        (complex) => _buildLandmarkMarker(
+                          complex.coordinates,
+                          complex.name,
+                          Icons.location_on_outlined,
+                        ),
+                      ),
+                      _buildLandmarkMarker(
+                        TourCoordinates.yuyariyOffice,
+                        'YUYARIY VR',
+                        Icons.vrpano_outlined,
+                        color: AppColors.primaryTerracotta,
+                      ),
+                      if (touristLatLng != null)
+                        Marker(
+                          point: touristLatLng,
+                          width: 44,
+                          height: 44,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: AppColors.statusSafe,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.corporateSlate,
+                                width: 2,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.person_pin,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+              if (touristLatLng == null)
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  right: 8,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardWhite,
+                      borderRadius: BorderRadius.circular(8),
+                      border:
+                          Border.all(color: AppColors.borderLight, width: 1),
+                    ),
+                    child: const Text(
+                      'Sin ubicación actual del turista (mapa centrado en Cusco como referencia)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAlternativeContactsCard(LatLng? touristLatLng) {
+    final String waCoords = touristLatLng != null
+        ? 'https://maps.google.com/?q=${touristLatLng.latitude.toStringAsFixed(6)},${touristLatLng.longitude.toStringAsFixed(6)}'
+        : 'Sin coordenada GPS actual';
+    final String waUri =
+        'https://api.whatsapp.com/send?text=${Uri.encodeComponent('Asistencia CuscoSafe ($_selectedTouristName): $waCoords')}';
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Medios alternativos directos (si falla la red o respuesta)',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  side: const BorderSide(color: AppColors.corporateSlate),
+                  foregroundColor: AppColors.corporateSlate,
+                ),
+                onPressed: () => _handleAlternativeContact(
+                  'Llamar POLTUR',
+                  'tel:+5184249654',
+                ),
+                icon: const Icon(Icons.local_police_outlined, size: 15),
+                label: const Text(
+                  'Llamar POLTUR',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  side: const BorderSide(color: AppColors.sosEmergency),
+                  foregroundColor: AppColors.sosEmergency,
+                ),
+                onPressed: () => _handleAlternativeContact(
+                  'Llamar SAMU',
+                  'tel:106',
+                ),
+                icon: const Icon(Icons.medical_services_outlined, size: 15),
+                label: const Text(
+                  'SAMU 106',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  side: const BorderSide(color: AppColors.statusSafe),
+                  foregroundColor: AppColors.statusSafe,
+                ),
+                onPressed: () => _handleAlternativeContact(
+                  'WhatsApp',
+                  waUri,
+                ),
+                icon: const Icon(Icons.chat_outlined, size: 15),
+                label: const Text(
+                  'WhatsApp',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFreshnessChip(String text) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontSize: 10.5,
+        fontWeight: FontWeight.w500,
+        color: AppColors.textSecondary,
       ),
     );
   }
 
   Widget _buildAnomalyBanner(AnomalyResult anomaly) {
     Color bannerColor;
+    Color textColor;
     IconData bannerIcon;
 
     switch (anomaly.type) {
       case AnomalyType.outOfBounds:
         bannerColor = AppColors.sosEmergency;
-        bannerIcon = Icons.warning_rounded;
+        textColor = Colors.white;
+        bannerIcon = Icons.warning_amber_rounded;
         break;
       case AnomalyType.prolongedStop:
         bannerColor = AppColors.statusWarning;
+        textColor = AppColors.corporateSlate;
         bannerIcon = Icons.timer_outlined;
         break;
       case AnomalyType.none:
-      default:
-        bannerColor = AppColors.statusSafe;
+        bannerColor = AppColors.cardWhite;
+        textColor = AppColors.textPrimary;
         bannerIcon = Icons.check_circle_outline;
         break;
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
         color: bannerColor,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: const [
-          BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 3)),
-        ],
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: anomaly.type == AnomalyType.none
+              ? AppColors.borderLight
+              : AppColors.corporateSlate,
+          width: 1,
+        ),
       ),
       child: Row(
         children: [
-          Icon(bannerIcon, color: Colors.white, size: 24),
-          const SizedBox(width: 10),
+          Icon(
+            bannerIcon,
+            color: anomaly.type == AnomalyType.none
+                ? AppColors.statusSafe
+                : textColor,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               anomaly.message,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
+              style: TextStyle(
+                color: textColor,
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
               ),
             ),
           ),
@@ -265,31 +1092,43 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
     );
   }
 
-  Marker _buildLandmarkMarker(LatLng pos, String label, IconData icon, {Color color = AppColors.darkStone}) {
+  Marker _buildLandmarkMarker(
+    LatLng pos,
+    String label,
+    IconData icon, {
+    Color color = AppColors.corporateSlate,
+  }) {
     return Marker(
       point: pos,
-      width: 75,
-      height: 52,
+      width: 92,
+      height: 46,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: color,
               shape: BoxShape.circle,
-              boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+              border: Border.all(color: Colors.white, width: 1),
             ),
-            child: Icon(icon, color: Colors.white, size: 16),
+            child: Icon(icon, color: Colors.white, size: 13),
           ),
+          const SizedBox(height: 1),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.9),
+              color: AppColors.cardWhite,
               borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: AppColors.borderLight, width: 1),
             ),
             child: Text(
               label,
-              style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Colors.black87),
+              style: const TextStyle(
+                fontSize: 8.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
               overflow: TextOverflow.ellipsis,
             ),
           ),

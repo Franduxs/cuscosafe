@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'core/constants/app_colors.dart';
 import 'core/database/database_helper.dart';
+import 'core/network/cuscosafe_api_client.dart';
 import 'features/monitoring/presentation/screens/tour_operator_map_screen.dart';
+import 'features/reservas/presentation/screens/reservas_screen.dart';
 import 'features/tour_guide/presentation/screens/tourist_home_screen.dart';
 import 'features/tracking/data/datasources/sync_dispatcher.dart';
 import 'features/tracking/presentation/services/location_tracking_service.dart';
@@ -13,19 +15,22 @@ void main() async {
   // Inicialización de SQLite local
   await DatabaseHelper.instance.database;
 
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider(create: (_) => LocationTrackingService()),
-        ChangeNotifierProvider(create: (_) => SyncDispatcher()),
-      ],
-      child: const CuscoSafeApp(),
-    ),
-  );
+  runApp(const CuscoSafeApp());
 }
 
 class CuscoSafeApp extends StatefulWidget {
-  const CuscoSafeApp({super.key});
+  final LocationTrackingService? trackingService;
+  final SyncDispatcher? syncDispatcher;
+  final CuscosafeApiClient? apiClient;
+  final bool showMapTiles;
+
+  const CuscoSafeApp({
+    super.key,
+    this.trackingService,
+    this.syncDispatcher,
+    this.apiClient,
+    this.showMapTiles = true,
+  });
 
   @override
   State<CuscoSafeApp> createState() => _CuscoSafeAppState();
@@ -34,43 +39,113 @@ class CuscoSafeApp extends StatefulWidget {
 class _CuscoSafeAppState extends State<CuscoSafeApp> {
   int _currentRoleIndex = 0;
 
-  final List<Widget> _views = const [
-    TouristHomeScreen(),
-    TourOperatorMapScreen(),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'CuscoSafe - EPG YUYARIY S.A.C.',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        primaryColor: AppColors.primaryTerracotta,
-        scaffoldBackgroundColor: AppColors.surfaceLight,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.primaryTerracotta,
-          primary: AppColors.corporateSlate,
-          secondary: AppColors.primaryIncaGold,
-        ),
+    final CuscosafeApiClient effectiveApiClient =
+        widget.apiClient ?? widget.syncDispatcher?.apiClient ?? CuscosafeApiClient();
+
+    final List<Widget> views = <Widget>[
+      TouristHomeScreen(
+        showMapTiles: widget.showMapTiles,
+        apiClient: effectiveApiClient,
       ),
-      home: Scaffold(
-        body: _views[_currentRoleIndex],
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _currentRoleIndex,
-          onTap: (index) => setState(() => _currentRoleIndex = index),
-          selectedItemColor: AppColors.primaryTerracotta,
-          unselectedItemColor: AppColors.offlineGrey,
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.person_pin_circle),
-              label: 'Modo Turista',
+      TourOperatorMapScreen(
+        showMapTiles: widget.showMapTiles,
+        apiClient: effectiveApiClient,
+      ),
+      ReservasScreen(
+        showMapTiles: widget.showMapTiles,
+        apiClient: effectiveApiClient,
+      ),
+    ];
+
+    return MultiProvider(
+      providers: [
+        if (widget.trackingService != null)
+          ChangeNotifierProvider<LocationTrackingService>.value(
+            value: widget.trackingService!,
+          )
+        else
+          ChangeNotifierProvider<LocationTrackingService>(
+            create: (_) => LocationTrackingService(),
+          ),
+        if (widget.syncDispatcher != null)
+          ChangeNotifierProvider<SyncDispatcher>.value(
+            value: widget.syncDispatcher!,
+          )
+        else
+          ChangeNotifierProvider<SyncDispatcher>(
+            create: (_) => SyncDispatcher(apiClient: effectiveApiClient),
+          ),
+      ],
+      child: MaterialApp(
+        title: 'CuscoSafe - EPG YUYARIY S.A.C.',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          primaryColor: AppColors.primaryTerracotta,
+          scaffoldBackgroundColor: AppColors.surfaceLight,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: AppColors.primaryTerracotta,
+            primary: AppColors.corporateSlate,
+            secondary: AppColors.primaryIncaGold,
+            surface: AppColors.surfaceLight,
+          ),
+          appBarTheme: const AppBarTheme(
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            backgroundColor: AppColors.corporateSlate,
+            foregroundColor: Colors.white,
+          ),
+          cardTheme: CardTheme(
+            elevation: 0,
+            color: AppColors.cardWhite,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.borderLight, width: 1),
             ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_customize_outlined),
-              label: 'Control YUYARIY',
+          ),
+          bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+            elevation: 0,
+            backgroundColor: AppColors.cardWhite,
+            selectedItemColor: AppColors.primaryTerracotta,
+            unselectedItemColor: AppColors.offlineGrey,
+            type: BottomNavigationBarType.fixed,
+          ),
+        ),
+        home: Scaffold(
+          body: IndexedStack(
+            index: _currentRoleIndex,
+            children: views,
+          ),
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              border: Border(
+                top: BorderSide(color: AppColors.borderLight, width: 1),
+              ),
             ),
-          ],
+            child: BottomNavigationBar(
+              currentIndex: _currentRoleIndex,
+              onTap: (index) => setState(() => _currentRoleIndex = index),
+              items: const <BottomNavigationBarItem>[
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.person_pin_circle_outlined),
+                  activeIcon: Icon(Icons.person_pin_circle),
+                  label: 'Turista',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.map_outlined),
+                  activeIcon: Icon(Icons.map),
+                  label: 'Técnico',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.event_note_outlined),
+                  activeIcon: Icon(Icons.event_note),
+                  label: 'Reservas',
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

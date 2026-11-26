@@ -1,0 +1,315 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createAppServer, TOUR_POINTS } from '../server.js';
+
+async function startTestServer() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuscosafe-test-'));
+  const dataFile = path.join(tmpDir, 'state.json');
+  const server = createAppServer({ dataFile });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  return { server, tmpDir, dataFile, baseUrl };
+}
+
+async function stopTestServer(ctx) {
+  if (!ctx) return;
+  await new Promise((resolve) => ctx.server.close(resolve));
+  fs.rmSync(ctx.tmpDir, { recursive: true, force: true });
+}
+
+async function requestJson(url, options = {}) {
+  const resp = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  const body = await resp.json();
+  return { status: resp.status, body };
+}
+
+describe('CuscoSafe REST API y reglas de la tesis', () => {
+  let ctx;
+
+  beforeEach(async () => {
+    ctx = await startTestServer();
+  });
+
+  afterEach(async () => {
+    await stopTestServer(ctx);
+  });
+
+  it('1. Aislamiento por rol: reservas sin acceso excepcional no recibe coordenadas; technician solo ve su grupo y turistas autorizados', async () => {
+    // Verificar también prefijo /cuscosafe/api
+    const resReservas = await requestJson(`${ctx.baseUrl}/cuscosafe/api/state?role=reservas&tourId=grupo-a`);
+    assert.equal(resReservas.status, 200);
+    assert.equal(resReservas.body.locationsAccessible, false);
+    assert.equal(resReservas.body.points.length, 8);
+    assert.deepEqual(
+      resReservas.body.points.map((p) => p.name),
+      TOUR_POINTS.map((p) => p.name)
+    );
+    for (const t of resReservas.body.tourists) {
+      assert.equal(t.lastLocation, undefined);
+      assert.equal('lat' in t, false);
+      assert.equal('lng' in t, false);
+    }
+
+    const resTechA = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    assert.equal(resTechA.status, 200);
+    assert.equal(resTechA.body.tour.id, 'grupo-a');
+    assert.ok(resTechA.body.tourists.every((t) => t.tourId === 'grupo-a'));
+    // T-A1 y T-A4 no tienen consentimiento -> no deben exponer coordenadas
+    const tA1 = resTechA.body.tourists.find((t) => t.id === 'T-A1');
+    const tA2 = resTechA.body.tourists.find((t) => t.id === 'T-A2');
+    assert.equal(tA1.lastLocation, null);
+    assert.ok(tA2.lastLocation !== null);
+    assert.equal(typeof tA2.lastLocation.lat, 'number');
+  });
+
+  it('2. Consentimiento y cierre: rechazo 403 sin consentimiento o tras finalizar tour', async () => {
+    // T-A1 inicia sin consentimiento
+    const noConsent = await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', lat: -13.508, lng: -71.9816, accuracy: 8 })
+    });
+    assert.equal(noConsent.status, 403);
+
+    // Autorizar consentimiento
+    const authRes = await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', authorized: true })
+    });
+    assert.equal(authRes.status, 200);
+    assert.equal(authRes.body.consentAuthorized, true);
+
+    // Ahora sí permite enviar ubicación
+    const okLoc = await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', lat: -13.5081, lng: -71.9815, accuracy: 7 })
+    });
+    assert.equal(okLoc.status, 200);
+
+    // Reservas finaliza el tour (Procedimiento I)
+    const finishRes = await requestJson(`${ctx.baseUrl}/api/reservas/schedule`, {
+      method: 'POST',
+      body: JSON.stringify({ tourId: 'grupo-a', action: 'finish' })
+    });
+    assert.equal(finishRes.status, 200);
+    assert.equal(finishRes.body.tour.status, 'finalizado');
+
+    // Tras finalizar el tour, enviar ubicación debe devolver 403
+    const afterFinish = await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', lat: -13.5082, lng: -71.9814, accuracy: 7 })
+    });
+    assert.equal(afterFinish.status, 403);
+
+    // Técnico tampoco debe recibir ubicaciones en vivo tras cierre del tour
+    const techAfter = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    assert.equal(techAfter.status, 200);
+    assert.ok(techAfter.body.tourists.every((t) => t.lastLocation === null));
+  });
+
+  it('3. Store & Forward y frescura: lote con capturedAt pasado conserva capturedAt y agrega receivedAt del servidor', async () => {
+    await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', authorized: true })
+    });
+
+    const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+    const fourMinAgo = new Date(Date.now() - 4 * 60_000).toISOString();
+
+    const batchRes = await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
+      method: 'POST',
+      body: JSON.stringify({
+        touristId: 'T-A1',
+        points: [
+          { lat: -13.5091, lng: -71.9708, accuracy: 10, capturedAt: fiveMinAgo },
+          { lat: -13.5080, lng: -71.9816, accuracy: 9, capturedAt: fourMinAgo }
+        ]
+      })
+    });
+    assert.equal(batchRes.status, 200);
+    assert.equal(batchRes.body.acceptedCount, 2);
+    assert.equal(batchRes.body.lastLocation.capturedAt, fourMinAgo);
+    assert.notEqual(batchRes.body.lastLocation.receivedAt, fourMinAgo);
+    assert.ok(batchRes.body.lastLocation.ageSeconds > 120);
+    assert.equal(batchRes.body.lastLocation.isStale, true);
+
+    const techState = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    const tA1 = techState.body.tourists.find((t) => t.id === 'T-A1');
+    assert.equal(tA1.lastLocation.capturedAt, fourMinAgo);
+    assert.equal(tA1.lastLocation.isStale, true);
+  });
+
+  it('4. Ciclo SOS completo: creación (enviada_recibida) -> atención (atendida)', async () => {
+    const oldCapture = new Date(Date.now() - 90_000).toISOString();
+    const sosCreate = await requestJson(`${ctx.baseUrl}/api/sos`, {
+      method: 'POST',
+      body: JSON.stringify({
+        touristId: 'T-A2',
+        tourId: 'grupo-a',
+        lat: -13.5082,
+        lng: -71.9814,
+        accuracy: 8,
+        capturedAt: oldCapture,
+        offlineCaptured: true,
+        message: 'Necesito asistencia cerca de Sacsayhuamán'
+      })
+    });
+    assert.equal(sosCreate.status, 201);
+    assert.equal(sosCreate.body.alert.status, 'enviada_recibida');
+    assert.equal(sosCreate.body.alert.capturedAt, oldCapture);
+    assert.ok(sosCreate.body.alert.receivedAt);
+    assert.equal(sosCreate.body.alert.wasOfflineCaptured, true);
+
+    const sosId = sosCreate.body.alert.id;
+    const attendRes = await requestJson(`${ctx.baseUrl}/api/sos/${encodeURIComponent(sosId)}/attend`, {
+      method: 'POST',
+      body: JSON.stringify({ technicianName: 'Carlos Quispe' })
+    });
+    assert.equal(attendRes.status, 200);
+    assert.equal(attendRes.body.alert.status, 'atendida');
+    assert.ok(attendRes.body.alert.attendedAt);
+
+    const touristState = await requestJson(`${ctx.baseUrl}/api/state?role=tourist&touristId=T-A2`);
+    assert.equal(touristState.body.sosAlerts[0].status, 'atendida');
+  });
+
+  it('5. Horarios de Reservas + escalamiento de incidencia + habilitar y finalizar acceso excepcional', async () => {
+    // Reservas registra llegada a Qoricancha
+    const schedRes = await requestJson(`${ctx.baseUrl}/api/reservas/schedule`, {
+      method: 'POST',
+      body: JSON.stringify({ tourId: 'grupo-a', action: 'arrival', pointId: 'qoricancha', time: '11:30' })
+    });
+    assert.equal(schedRes.status, 200);
+    assert.equal(schedRes.body.tour.currentPointId, 'qoricancha');
+    assert.ok(schedRes.body.tour.checkpoints.qoricancha.arrivalAt);
+
+    // Técnico crea incidencia y escala a Reservas
+    const incCreate = await requestJson(`${ctx.baseUrl}/api/incidents`, {
+      method: 'POST',
+      body: JSON.stringify({ tourId: 'grupo-a', touristId: 'T-A3', note: 'No respondió en punto de encuentro' })
+    });
+    assert.equal(incCreate.status, 201);
+    const incId = incCreate.body.incident.id;
+
+    await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
+      method: 'POST',
+      body: JSON.stringify({ step: 'contacto_intentado' })
+    });
+    await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
+      method: 'POST',
+      body: JSON.stringify({ step: 'busqueda_presencial' })
+    });
+    const escRes = await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
+      method: 'POST',
+      body: JSON.stringify({ step: 'escalada_reservas' })
+    });
+    assert.equal(escRes.status, 200);
+    assert.equal(escRes.body.incident.status, 'escalada_reservas');
+
+    // Reservas habilita acceso excepcional
+    const enableAcc = await requestJson(`${ctx.baseUrl}/api/reservas/exceptional-access`, {
+      method: 'POST',
+      body: JSON.stringify({
+        tourId: 'grupo-a',
+        action: 'enable',
+        incidentId: incId,
+        reason: 'Apoyo por incidencia escalada en Qoricancha'
+      })
+    });
+    assert.equal(enableAcc.status, 200);
+    assert.equal(enableAcc.body.tour.exceptionalAccess.active, true);
+
+    // Ahora Reservas sí recibe coordenadas de turistas autorizados
+    const resWithAccess = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`);
+    assert.equal(resWithAccess.status, 200);
+    assert.equal(resWithAccess.body.locationsAccessible, true);
+    const tA2 = resWithAccess.body.tourists.find((t) => t.id === 'T-A2');
+    assert.ok(tA2.lastLocation);
+    assert.equal(typeof tA2.lastLocation.lat, 'number');
+
+    // Finalizar acceso excepcional vuelve a ocultar coordenadas
+    const disableAcc = await requestJson(`${ctx.baseUrl}/api/reservas/exceptional-access`, {
+      method: 'POST',
+      body: JSON.stringify({ tourId: 'grupo-a', action: 'disable' })
+    });
+    assert.equal(disableAcc.status, 200);
+    assert.equal(disableAcc.body.tour.exceptionalAccess.active, false);
+
+    const resAfterDisable = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`);
+    assert.equal(resAfterDisable.body.locationsAccessible, false);
+    const tA2After = resAfterDisable.body.tourists.find((t) => t.id === 'T-A2');
+    assert.equal(tA2After.lastLocation, undefined);
+
+    // Reincorporación
+    const reinc = await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
+      method: 'POST',
+      body: JSON.stringify({ step: 'reincorporado' })
+    });
+    assert.equal(reinc.status, 200);
+    assert.equal(reinc.body.incident.status, 'reincorporado');
+  });
+
+  it('6. Regresión seguridad y contratos: estáticos bloqueados, redirect /cuscosafe, availableTours.tourName, payload JSON y prototype lookup', async () => {
+    // 6.1 Archivos/directorios bloqueados sin importar mayúsculas/minúsculas
+    const blockedServer = await fetch(`${ctx.baseUrl}/cuscosafe/Server.js`);
+    assert.equal(blockedServer.status, 404);
+    const blockedTest = await fetch(`${ctx.baseUrl}/cuscosafe/Test/server.test.mjs`);
+    assert.equal(blockedTest.status, 404);
+    const blockedHidden = await fetch(`${ctx.baseUrl}/cuscosafe/.env`);
+    assert.equal(blockedHidden.status, 404);
+
+    // 6.2 Redirección estricta /cuscosafe -> /cuscosafe/
+    const redirRes = await fetch(`${ctx.baseUrl}/cuscosafe?role=tourist`, { redirect: 'manual' });
+    assert.ok(redirRes.status === 308 || redirRes.status === 302);
+    assert.equal(redirRes.headers.get('location'), '/cuscosafe/?role=tourist');
+
+    // Estáticos públicos válidos funcionan bajo /cuscosafe/
+    const okIndex = await fetch(`${ctx.baseUrl}/cuscosafe/`);
+    assert.equal(okIndex.status, 200);
+    const okIcon = await fetch(`${ctx.baseUrl}/cuscosafe/icons/icon-192.png`);
+    assert.equal(okIcon.status, 200);
+
+    // 6.3 availableTours en technician incluye tourName definido (sin undefined)
+    const techRes = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    assert.equal(techRes.status, 200);
+    assert.ok(techRes.body.availableTours.length >= 2);
+    for (const item of techRes.body.availableTours) {
+      assert.equal(typeof item.tourName, 'string');
+      assert.ok(item.tourName.length > 0);
+    }
+
+    // 6.4 Body JSON null/array devuelve 400 (no 500) y tourId=toString devuelve 404
+    const nullBody = await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
+      method: 'POST',
+      body: 'null'
+    });
+    assert.equal(nullBody.status, 400);
+
+    const arrayBody = await requestJson(`${ctx.baseUrl}/api/sos`, {
+      method: 'POST',
+      body: '[]'
+    });
+    assert.equal(arrayBody.status, 400);
+
+    const protoQuery = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=toString`);
+    assert.equal(protoQuery.status, 404);
+
+    // 6.5 Lote superior a 100 puntos devuelve 400
+    await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', authorized: true })
+    });
+    const tooMany = Array.from({ length: 101 }, () => ({ lat: -13.508, lng: -71.981, accuracy: 5 }));
+    const batchTooLarge = await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', points: tooMany })
+    });
+    assert.equal(batchTooLarge.status, 400);
+  });
+});

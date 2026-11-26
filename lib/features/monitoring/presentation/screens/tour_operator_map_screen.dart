@@ -3,15 +3,22 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/tour_coordinates.dart';
+import '../../../../core/network/cuscosafe_api_client.dart';
 import '../../data/datasources/operator_remote_datasource.dart';
 import '../../domain/entities/tourist_live_status.dart';
 
 class TourOperatorMapScreen extends StatefulWidget {
   final String tourId;
+  final bool showMapTiles;
+  final OperatorRemoteDatasource? remoteDatasource;
+  final CuscosafeApiClient? apiClient;
 
   const TourOperatorMapScreen({
     super.key,
-    this.tourId = 'TOUR_CITY_001',
+    this.tourId = 'grupo-a',
+    this.showMapTiles = true,
+    this.remoteDatasource,
+    this.apiClient,
   });
 
   @override
@@ -19,52 +26,291 @@ class TourOperatorMapScreen extends StatefulWidget {
 }
 
 class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
-  final MapController _mapController = MapController();
-  final OperatorRemoteDatasource _datasource = OperatorRemoteDatasource();
+  static const Duration _staleThreshold = Duration(minutes: 2);
 
-  // Lista simulada de contingencia para demostración académica
-  final List<TouristLiveStatus> _demoTourists = [
-    TouristLiveStatus(
-      userId: 'TUR_01',
-      name: 'John Miller (USA)',
-      position: TourCoordinates.plazaDeArmas,
-      batteryLevel: 78,
-      lastSeen: DateTime.now().subtract(const Duration(minutes: 1)),
-      state: TouristSafetyState.safe,
-      statusMessage: 'En ruta nominal',
+  final MapController _mapController = MapController();
+  final TextEditingController _incidentNoteController = TextEditingController();
+  late final OperatorRemoteDatasource _datasource;
+
+  String _selectedTourId = 'grupo-a';
+  String _selectedIncidentTouristId = 'T-A1';
+  String _technicianName = 'Carlos Quispe';
+  String _guideName = 'Lucía Condori';
+  String _tourStatus = 'activo';
+  String _currentPointName = 'Sacsayhuamán';
+  bool _usingLocalFallback = false;
+  bool _isLoading = false;
+
+  List<TourSummaryOption> _availableTours = const <TourSummaryOption>[
+    TourSummaryOption(
+      id: 'grupo-a',
+      name: 'City Tour VR — Grupo A',
+      tourName: 'City Tour VR',
+      groupLabel: 'Grupo A',
+      status: 'activo',
     ),
-    TouristLiveStatus(
-      userId: 'TUR_02',
-      name: 'Elena Rostova (Alemania)',
-      position: const LatLng(-13.5208, -71.9750), // Cerca a Qoricancha
-      batteryLevel: 62,
-      lastSeen: DateTime.now().subtract(const Duration(minutes: 11)),
-      state: TouristSafetyState.warning,
-      statusMessage: 'Inmovilidad anómala (>10 min en Calle Zetas)',
-    ),
-    TouristLiveStatus(
-      userId: 'TUR_03',
-      name: 'Carlos Mendoza (Lima)',
-      position: const LatLng(-13.5180, -71.9840), // Cerca a San Pedro
-      batteryLevel: 45,
-      lastSeen: DateTime.now(),
-      state: TouristSafetyState.safe,
-      statusMessage: 'En ruta nominal',
+    TourSummaryOption(
+      id: 'grupo-b',
+      name: 'City Tour VR — Grupo B',
+      tourName: 'City Tour VR',
+      groupLabel: 'Grupo B',
+      status: 'activo',
     ),
   ];
 
+  late List<TouristLiveStatus> _tourists;
+  List<RemoteSosAlert> _sosAlerts = const <RemoteSosAlert>[];
+  List<SeparationIncident> _incidents = const <SeparationIncident>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedTourId = widget.tourId;
+    _datasource = widget.remoteDatasource ??
+        OperatorRemoteDatasource(apiClient: widget.apiClient);
+    _tourists = _buildFallbackTourists(_selectedTourId);
+    if (_tourists.isNotEmpty) {
+      _selectedIncidentTouristId = _tourists.first.userId;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _loadRemoteState();
+    });
+  }
+
+  @override
+  void dispose() {
+    _incidentNoteController.dispose();
+    super.dispose();
+  }
+
+  List<TouristLiveStatus> _buildFallbackTourists(String tourId) {
+    final DateTime now = DateTime.now();
+    if (tourId == 'grupo-b') {
+      return <TouristLiveStatus>[
+        TouristLiveStatus(
+          userId: 'T-B1',
+          name: 'Diego Rojas',
+          position: TourCoordinates.plazaDeArmas,
+          batteryLevel: 81,
+          lastSeen: now.subtract(const Duration(seconds: 35)),
+          receivedAt: now.subtract(const Duration(seconds: 30)),
+          accuracyMeters: 6,
+          consentAuthorized: true,
+          hasLocation: true,
+          state: TouristSafetyState.safe,
+          statusMessage: 'En ruta nominal',
+        ),
+        TouristLiveStatus(
+          userId: 'T-B2',
+          name: 'Valeria Vega',
+          position: TourCoordinates.qoricancha,
+          batteryLevel: 68,
+          lastSeen: now.subtract(const Duration(minutes: 4)),
+          receivedAt: now.subtract(const Duration(minutes: 3)),
+          accuracyMeters: 12,
+          consentAuthorized: true,
+          hasLocation: true,
+          state: TouristSafetyState.warning,
+          statusMessage: 'Referencia antigua (> 2 min)',
+        ),
+      ];
+    }
+
+    return <TouristLiveStatus>[
+      TouristLiveStatus(
+        userId: 'T-A1',
+        name: 'Mateo Paredes',
+        position: TourCoordinates.plazaDeArmas,
+        batteryLevel: 90,
+        lastSeen: now,
+        consentAuthorized: false,
+        hasLocation: false,
+        locationRestrictedReason: 'sin_consentimiento',
+        state: TouristSafetyState.safe,
+        statusMessage: 'Sin autorización de ubicación',
+      ),
+      TouristLiveStatus(
+        userId: 'T-A2',
+        name: 'Ana García',
+        position: TourCoordinates.sacsayhuaman,
+        batteryLevel: 78,
+        lastSeen: now.subtract(const Duration(seconds: 35)),
+        receivedAt: now.subtract(const Duration(seconds: 28)),
+        accuracyMeters: 8,
+        consentAuthorized: true,
+        hasLocation: true,
+        state: TouristSafetyState.safe,
+        statusMessage: 'En ruta nominal',
+      ),
+      TouristLiveStatus(
+        userId: 'T-A3',
+        name: 'Luis Mendoza',
+        position: TourCoordinates.sanCristobal,
+        batteryLevel: 62,
+        lastSeen: now.subtract(const Duration(minutes: 4)),
+        receivedAt: now.subtract(const Duration(minutes: 3)),
+        accuracyMeters: 16,
+        consentAuthorized: true,
+        hasLocation: true,
+        state: TouristSafetyState.warning,
+        statusMessage: 'Referencia antigua (> 2 min)',
+      ),
+    ];
+  }
+
+  Future<void> _loadRemoteState() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+
+    try {
+      final TechnicianRemoteState state =
+          await _datasource.fetchTechnicianState(_selectedTourId);
+      if (!mounted) return;
+      setState(() {
+        _usingLocalFallback = false;
+        _technicianName = state.technicianName;
+        _guideName = state.guideName;
+        _tourStatus = state.tourStatus;
+        _currentPointName = state.currentPointName;
+        if (state.availableTours.isNotEmpty) {
+          _availableTours = state.availableTours;
+        }
+        _tourists = state.tourists;
+        _sosAlerts = state.sosAlerts;
+        _incidents = state.incidents;
+        if (_tourists.isNotEmpty &&
+            !_tourists.any((t) => t.userId == _selectedIncidentTouristId)) {
+          _selectedIncidentTouristId = _tourists.first.userId;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _usingLocalFallback = true;
+        _tourists = _buildFallbackTourists(_selectedTourId);
+        if (_tourists.isNotEmpty &&
+            !_tourists.any((t) => t.userId == _selectedIncidentTouristId)) {
+          _selectedIncidentTouristId = _tourists.first.userId;
+        }
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _attendSos(String sosId) async {
+    try {
+      await _datasource.attendSosAlert(
+        sosId,
+        technicianName: _technicianName,
+      );
+      await _loadRemoteState();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo confirmar la atención SOS en el servidor.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _createIncident() async {
+    final String note = _incidentNoteController.text.trim();
+    try {
+      await _datasource.createIncident(
+        tourId: _selectedTourId,
+        touristId: _selectedIncidentTouristId,
+        note: note,
+      );
+      _incidentNoteController.clear();
+      await _loadRemoteState();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo registrar la incidencia en el servidor (verifica conexión).',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _advanceIncident(String incId, String step) async {
+    try {
+      await _datasource.advanceIncidentStep(incId, step);
+      await _loadRemoteState();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo actualizar el paso de incidencia.'),
+        ),
+      );
+    }
+  }
+
+  bool _isStaleReference(TouristLiveStatus tourist) {
+    if (!tourist.hasLocation) return false;
+    return DateTime.now().difference(tourist.lastSeen) > _staleThreshold;
+  }
+
+  String _formatTime(DateTime? dt) {
+    if (dt == null) return '--:--:--';
+    final DateTime local = dt.toLocal();
+    final String hh = local.hour.toString().padLeft(2, '0');
+    final String mm = local.minute.toString().padLeft(2, '0');
+    final String ss = local.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss';
+  }
+
+  String _formatAge(DateTime capturedAt) {
+    final Duration diff = DateTime.now().difference(capturedAt);
+    if (diff.inSeconds < 60) {
+      return 'Hace ${diff.inSeconds} s';
+    }
+    return 'Hace ${diff.inMinutes} min';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool isTourFinished = _tourStatus == 'finalizado';
+    final int visibleCount =
+        _tourists.where((t) => !isTourFinished && t.consentAuthorized && t.hasLocation).length;
+    final int warningCount =
+        _tourists.where((t) => t.state == TouristSafetyState.warning).length;
+    final int activeSosCount =
+        _sosAlerts.where((a) => !a.isAttended).length;
+    final int staleCount = _tourists.where(_isStaleReference).length;
+
     return Scaffold(
       appBar: AppBar(
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        backgroundColor: AppColors.corporateSlate,
         leading: Padding(
           padding: const EdgeInsets.all(8.0),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              'assets/icons/icon-192.png',
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Icon(Icons.shield, color: Colors.white),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.primaryIncaGold, width: 1),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.asset(
+                'assets/icons/icon-192.png',
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.shield_outlined,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
             ),
           ),
         ),
@@ -73,116 +319,829 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           children: [
             Text(
               'Centro de Control YUYARIY',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.white),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: Colors.white,
+              ),
             ),
             Text(
-              'Monitoreo en Tiempo Real · City Tour Cusco VR',
-              style: TextStyle(fontSize: 11.5, color: AppColors.primaryIncaGold, fontWeight: FontWeight.w600),
+              'Monitoreo Técnico · 8 Complejos Oficiales',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.primaryIncaGold,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
-        backgroundColor: AppColors.corporateSlate,
         actions: [
           IconButton(
+            icon: const Icon(Icons.sync_outlined, color: Colors.white),
+            tooltip: 'Actualizar desde servidor',
+            onPressed: _loadRemoteState,
+          ),
+          IconButton(
             icon: const Icon(Icons.my_location, color: Colors.white),
-            tooltip: 'Centrar en Centro Histórico',
+            tooltip: 'Centrar en Plaza de Armas',
             onPressed: () {
-              _mapController.move(TourCoordinates.plazaDeArmas, 15.0);
+              _mapController.move(TourCoordinates.plazaDeArmas, 13.4);
             },
           ),
         ],
       ),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
         children: [
-          // 1. Mapa interactivo OpenStreetMap
-          Positioned.fill(
-            child: FlutterMap(
-              mapController: _mapController,
-              options: const MapOptions(
-                initialCenter: TourCoordinates.plazaDeArmas,
-                initialZoom: 15.0,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.yuyariy.cuscosafe.app',
-                  maxZoom: 19,
-                ),
-                // Perímetro del City Tour
-                PolygonLayer(
-                  polygons: [
-                    Polygon(
-                      points: TourCoordinates.cityTourSafePolygon,
-                      color: AppColors.primaryIncaGold.withOpacity(0.15),
-                      borderColor: AppColors.primaryIncaGold,
-                      borderStrokeWidth: 2,
-                      isFilled: true,
+          _buildGroupSelectorCard(isTourFinished),
+          const SizedBox(height: 6),
+          _buildMetricsHUD(
+            total: _tourists.length,
+            visible: visibleCount,
+            warnings: warningCount,
+            sos: activeSosCount,
+            stale: staleCount,
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 36,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: TourCoordinates.officialComplexes.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (ctx, idx) {
+                final complex = TourCoordinates.officialComplexes[idx];
+                return ActionChip(
+                  elevation: 0,
+                  backgroundColor: AppColors.cardWhite,
+                  side: const BorderSide(color: AppColors.borderLight, width: 1),
+                  label: Text(
+                    complex.name,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
                     ),
-                  ],
-                ),
-                // Marcadores de Hitos Turísticos
-                MarkerLayer(
-                  markers: [
-                    _buildHitoMarker(TourCoordinates.qoricancha, 'Qoricancha', Icons.temple_buddhist),
-                    _buildHitoMarker(TourCoordinates.plazaDeArmas, 'Plaza de Armas', Icons.account_balance),
-                    _buildHitoMarker(TourCoordinates.mercadoSanPedro, 'San Pedro', Icons.storefront),
-                    _buildHitoMarker(TourCoordinates.sacsayhuaman, 'Sacsayhuamán', Icons.terrain),
-                    _buildHitoMarker(TourCoordinates.yuyariyOffice, 'YUYARIY S.A.C.', Icons.vrpano, color: AppColors.primaryIncaGold),
-                  ],
-                ),
-                // Marcadores de Turistas en vivo
-                MarkerLayer(
-                  markers: _demoTourists.map((t) => _buildTouristMarker(t)).toList(),
-                ),
-              ],
+                  ),
+                  onPressed: () =>
+                      _mapController.move(complex.coordinates, 15.5),
+                );
+              },
             ),
           ),
+          const SizedBox(height: 6),
+          _buildMapContainer(isTourFinished),
+          const SizedBox(height: 8),
+          _buildSosAlertsSection(),
+          const SizedBox(height: 8),
+          _buildTouristsListSection(isTourFinished),
+          const SizedBox(height: 8),
+          _buildSeparationIncidentsSection(),
+        ],
+      ),
+    );
+  }
 
-          // 2. HUD Superior de Métricas Operativas
-          Positioned(
-            top: 14,
-            left: 14,
-            right: 14,
-            child: _buildMetricsHUD(),
+  Widget _buildGroupSelectorCard(bool isTourFinished) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  value: _availableTours.any((t) => t.id == _selectedTourId)
+                      ? _selectedTourId
+                      : _availableTours.first.id,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: 'Grupo / Tour',
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    filled: true,
+                    fillColor: AppColors.surfaceLight,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide:
+                          const BorderSide(color: AppColors.borderLight, width: 1),
+                    ),
+                  ),
+                  items: _availableTours
+                      .map(
+                        (t) => DropdownMenuItem<String>(
+                          value: t.id,
+                          child: Text(
+                            '${t.groupLabel} (${t.id})',
+                            style: const TextStyle(fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value == null || value == _selectedTourId) return;
+                    setState(() => _selectedTourId = value);
+                    _loadRemoteState();
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _usingLocalFallback
+                      ? AppColors.statusWarning.withOpacity(0.18)
+                      : AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: _usingLocalFallback
+                        ? AppColors.statusWarning
+                        : AppColors.borderLight,
+                  ),
+                ),
+                child: Text(
+                  _usingLocalFallback
+                      ? 'Referencia local'
+                      : (isTourFinished ? 'Finalizado' : 'En vivo'),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
           ),
-
-          // 3. Panel Inferior Desplegable con Detalle de Turistas
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: _buildTouristListSheet(),
+          const SizedBox(height: 4),
+          Text(
+            'Técnico: $_technicianName · Guía: $_guideName · Punto: $_currentPointName',
+            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
           ),
         ],
       ),
     );
   }
 
-  Marker _buildHitoMarker(LatLng pos, String label, IconData icon, {Color color = AppColors.darkStone}) {
+  Widget _buildMapContainer(bool isTourFinished) {
+    final List<TouristLiveStatus> mappableTourists = _tourists
+        .where((t) => !isTourFinished && t.consentAuthorized && t.hasLocation)
+        .toList();
+
+    return SizedBox(
+      height: 210,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.borderLight, width: 1),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: FlutterMap(
+            mapController: _mapController,
+            options: const MapOptions(
+              initialCenter: TourCoordinates.plazaDeArmas,
+              initialZoom: 13.0,
+            ),
+            children: [
+              if (widget.showMapTiles)
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.yuyariy.cuscosafe',
+                  maxZoom: 19,
+                ),
+              PolygonLayer(
+                polygons: [
+                  Polygon(
+                    points: TourCoordinates.cityTourSafePolygon,
+                    color: AppColors.primaryIncaGold.withOpacity(0.14),
+                    borderColor: AppColors.primaryIncaGold,
+                    borderStrokeWidth: 2,
+                    isFilled: true,
+                  ),
+                ],
+              ),
+              MarkerLayer(
+                markers: [
+                  ...TourCoordinates.officialComplexes.map(
+                    (complex) => _buildHitoMarker(
+                      complex.coordinates,
+                      complex.name,
+                      Icons.location_on_outlined,
+                    ),
+                  ),
+                  _buildHitoMarker(
+                    TourCoordinates.yuyariyOffice,
+                    'YUYARIY S.A.C.',
+                    Icons.vrpano_outlined,
+                    color: AppColors.primaryTerracotta,
+                  ),
+                ],
+              ),
+              MarkerLayer(
+                markers: mappableTourists.map(_buildTouristMarker).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSosAlertsSection() {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Solicitudes SOS recibidas',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13.5,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                '${_sosAlerts.length} total',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (_sosAlerts.isEmpty)
+            const Text(
+              'No hay solicitudes SOS recibidas en este grupo.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            )
+          else
+            ..._sosAlerts.map((alert) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: alert.isAttended
+                        ? AppColors.borderLight
+                        : AppColors.sosEmergency,
+                    width: 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'SOS: ${alert.touristName} (${alert.id})',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          alert.isAttended ? 'Atendida' : 'Enviada / Recibida',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: alert.isAttended
+                                ? AppColors.statusSafe
+                                : AppColors.sosEmergency,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${alert.message} · Captura: ${_formatTime(alert.capturedAt)} · Recepción: ${_formatTime(alert.receivedAt)}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    if (alert.lat != null && alert.lng != null)
+                      Text(
+                        'Posición adjunta: ${alert.lat!.toStringAsFixed(5)}, ${alert.lng!.toStringAsFixed(5)}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    if (alert.wasOfflineCaptured)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.statusWarning.withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: AppColors.statusWarning),
+                          ),
+                          child: const Text(
+                            'Capturada sin conexión (wasOfflineCaptured)',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.corporateSlate,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (alert.isAttended)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Atendida por ${alert.attendedBy ?? _technicianName} a las ${_formatTime(alert.attendedAt)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.statusSafe,
+                          ),
+                        ),
+                      )
+                    else
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            elevation: 0,
+                            backgroundColor: AppColors.statusSafe,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            minimumSize: const Size(0, 32),
+                          ),
+                          onPressed: () => _attendSos(alert.id),
+                          child: const Text(
+                            'Marcar como atendida',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTouristsListSection(bool isTourFinished) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Turistas Monitoreados',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13.5,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                '${_tourists.length} participantes',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ..._tourists.map((t) {
+            final bool canShowCoords =
+                !isTourFinished && t.consentAuthorized && t.hasLocation;
+            final bool stale = canShowCoords && _isStaleReference(t);
+            final Color statusColor = !canShowCoords
+                ? AppColors.offlineGrey
+                : (stale
+                    ? AppColors.statusWarning
+                    : (t.state == TouristSafetyState.sosAlert
+                        ? AppColors.sosEmergency
+                        : AppColors.statusSafe));
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceLight,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.borderLight, width: 1),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: AppColors.cardWhite,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: statusColor, width: 1.5),
+                    ),
+                    child: Icon(
+                      stale ? Icons.history_toggle_off : Icons.person_outline,
+                      color: statusColor,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${t.name} (${t.userId})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (stale)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      AppColors.statusWarning.withOpacity(0.2),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border:
+                                      Border.all(color: AppColors.statusWarning),
+                                ),
+                                child: const Text(
+                                  '> 2 min',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.corporateSlate,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        if (!canShowCoords)
+                          Text(
+                            isTourFinished
+                                ? 'Tour finalizado · Coordenadas cerradas.'
+                                : (!t.consentAuthorized
+                                    ? 'Sin consentimiento informado · Coordenadas ocultas.'
+                                    : 'Autorizado · Sin punto recibido todavía.'),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.offlineGrey,
+                            ),
+                          )
+                        else ...[
+                          Text(
+                            'Coords: ${t.position.latitude.toStringAsFixed(5)}, ${t.position.longitude.toStringAsFixed(5)}'
+                            '${t.accuracyMeters != null ? ' (±${t.accuracyMeters} m)' : ''}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Captura: ${_formatTime(t.lastSeen)} (${_formatAge(t.lastSeen)})'
+                            '${t.receivedAt != null ? ' · Recepción: ${_formatTime(t.receivedAt)}' : ''}',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          if (stale)
+                            const Text(
+                              'Dato antiguo de referencia (> 2 min, no posición actual).',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.corporateSlate,
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (canShowCoords)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.gps_fixed,
+                        size: 18,
+                        color: AppColors.primaryTerracotta,
+                      ),
+                      tooltip: 'Centrar en mapa',
+                      onPressed: () {
+                        _mapController.move(t.position, 16.0);
+                      },
+                    ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSeparationIncidentsSection() {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Separación de turista (Procedimiento D)',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13.5,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'El guía permanece con el grupo mientras se ejecuta llamada/WhatsApp, búsqueda presencial o escalamiento.',
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          if (_tourists.isNotEmpty)
+            DropdownButtonFormField<String>(
+              value: _tourists.any((t) => t.userId == _selectedIncidentTouristId)
+                  ? _selectedIncidentTouristId
+                  : _tourists.first.userId,
+              isDense: true,
+              decoration: InputDecoration(
+                labelText: 'Turista separado',
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                filled: true,
+                fillColor: AppColors.surfaceLight,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide:
+                      const BorderSide(color: AppColors.borderLight, width: 1),
+                ),
+              ),
+              items: _tourists
+                  .map(
+                    (t) => DropdownMenuItem<String>(
+                      value: t.userId,
+                      child: Text(
+                        '${t.name} (${t.userId})',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _selectedIncidentTouristId = value);
+                }
+              },
+            ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _incidentNoteController,
+            decoration: InputDecoration(
+              labelText: 'Nota operativa de separación',
+              hintText: 'Ej. No abordó transporte en Sacsayhuamán',
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.surfaceLight,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide:
+                    const BorderSide(color: AppColors.borderLight, width: 1),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                elevation: 0,
+                backgroundColor: AppColors.corporateSlate,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _createIncident,
+              icon: const Icon(Icons.report_problem_outlined, size: 17),
+              label: const Text('Registrar separación'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_incidents.isEmpty)
+            const Text(
+              'No hay incidencias de separación registradas en este grupo.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            )
+          else
+            ..._incidents.map((inc) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.borderLight, width: 1),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${inc.touristName} · ${inc.id}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          inc.status,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: inc.isClosed
+                                ? AppColors.statusSafe
+                                : AppColors.primaryTerracotta,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Guía permanece con el grupo: ${inc.guideWithGroup ? 'Sí' : 'No'}',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    ...inc.steps.map(
+                      (s) => Text(
+                        '• ${_formatTime(s.at)} — ${s.label}',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (!inc.isClosed) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _buildIncidentStepBtn(
+                            inc.id,
+                            'contacto_intentado',
+                            '1. Llamada / WhatsApp',
+                          ),
+                          _buildIncidentStepBtn(
+                            inc.id,
+                            'busqueda_presencial',
+                            '2. Búsqueda presencial',
+                          ),
+                          _buildIncidentStepBtn(
+                            inc.id,
+                            'escalada_reservas',
+                            '3. Escalar a Reservas',
+                          ),
+                          _buildIncidentStepBtn(
+                            inc.id,
+                            'reincorporado',
+                            '4. Marcar reincorporación',
+                            highlight: true,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIncidentStepBtn(
+    String incId,
+    String step,
+    String label, {
+    bool highlight = false,
+  }) {
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        minimumSize: const Size(0, 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor:
+            highlight ? AppColors.statusSafe.withOpacity(0.14) : AppColors.cardWhite,
+        foregroundColor:
+            highlight ? AppColors.statusSafe : AppColors.corporateSlate,
+        side: BorderSide(
+          color: highlight ? AppColors.statusSafe : AppColors.borderLight,
+        ),
+      ),
+      onPressed: () => _advanceIncident(incId, step),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  Marker _buildHitoMarker(
+    LatLng pos,
+    String label,
+    IconData icon, {
+    Color color = AppColors.corporateSlate,
+  }) {
     return Marker(
       point: pos,
-      width: 80,
-      height: 60,
+      width: 96,
+      height: 46,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: color,
               shape: BoxShape.circle,
-              boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+              border: Border.all(color: Colors.white, width: 1),
             ),
-            child: Icon(icon, color: Colors.white, size: 16),
+            child: Icon(icon, color: Colors.white, size: 13),
           ),
+          const SizedBox(height: 1),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.9),
+              color: AppColors.cardWhite,
               borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: AppColors.borderLight, width: 1),
             ),
             child: Text(
               label,
-              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                fontSize: 8.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -192,6 +1151,8 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
   }
 
   Marker _buildTouristMarker(TouristLiveStatus tourist) {
+    final bool stale = _isStaleReference(tourist);
+
     Color markerColor;
     switch (tourist.state) {
       case TouristSafetyState.sosAlert:
@@ -201,47 +1162,57 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
         markerColor = AppColors.statusWarning;
         break;
       case TouristSafetyState.safe:
-      default:
-        markerColor = AppColors.statusSafe;
+        markerColor = stale ? AppColors.offlineGrey : AppColors.statusSafe;
         break;
     }
 
     return Marker(
       point: tourist.position,
-      width: 48,
-      height: 48,
+      width: 42,
+      height: 42,
       child: GestureDetector(
         onTap: () => _showTouristDetailDialog(tourist),
         child: Container(
           decoration: BoxDecoration(
             color: markerColor,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2.5),
-            boxShadow: const [
-              BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 2)),
-            ],
+            border: Border.all(
+              color: stale ? AppColors.corporateSlate : Colors.white,
+              width: 2,
+            ),
           ),
-          child: const Icon(Icons.person, color: Colors.white, size: 24),
+          child: Icon(
+            stale ? Icons.history_toggle_off : Icons.person,
+            color: Colors.white,
+            size: 20,
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMetricsHUD() {
+  Widget _buildMetricsHUD({
+    required int total,
+    required int visible,
+    required int warnings,
+    required int sos,
+    required int stale,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.darkStone.withOpacity(0.94),
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _buildMetricItem('En Ruta', '${_demoTourists.length}', AppColors.primaryIncaGold),
-          _buildMetricItem('Nominales', '2', AppColors.statusSafe),
-          _buildMetricItem('Anomalías', '1', AppColors.statusWarning),
-          _buildMetricItem('SOS', '0', AppColors.sosEmergency),
+          _buildMetricItem('En Grupo', '$total', AppColors.corporateSlate),
+          _buildMetricItem('Con GPS', '$visible', AppColors.statusSafe),
+          _buildMetricItem('Alertas', '$warnings', AppColors.statusWarning),
+          _buildMetricItem('SOS', '$sos', AppColors.sosEmergency),
+          _buildMetricItem('Ref. >2m', '$stale', AppColors.offlineGrey),
         ],
       ),
     );
@@ -251,91 +1222,38 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(value, style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.bold)),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        Text(
+          value,
+          style: TextStyle(
+            color: color,
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 10),
+        ),
       ],
     );
   }
 
-  Widget _buildTouristListSheet() {
-    return Container(
-      height: 190,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, -3))],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Turistas Monitoreados',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-                Text(
-                  '${_demoTourists.length} participantes',
-                  style: const TextStyle(fontSize: 12, color: AppColors.offlineGrey),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: _demoTourists.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (ctx, index) {
-                final t = _demoTourists[index];
-                return ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    backgroundColor: t.state == TouristSafetyState.warning
-                        ? AppColors.statusWarning.withOpacity(0.2)
-                        : AppColors.statusSafe.withOpacity(0.2),
-                    child: Icon(
-                      Icons.person,
-                      color: t.state == TouristSafetyState.warning
-                          ? AppColors.statusWarning
-                          : AppColors.statusSafe,
-                      size: 20,
-                    ),
-                  ),
-                  title: Text(t.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text(t.statusMessage, style: const TextStyle(fontSize: 11)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.battery_std, size: 16, color: Colors.grey.shade600),
-                      Text('${t.batteryLevel}%', style: const TextStyle(fontSize: 11)),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(Icons.gps_fixed, size: 18, color: AppColors.primaryBurgundy),
-                        onPressed: () {
-                          _mapController.move(t.position, 16.5);
-                        },
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showTouristDetailDialog(TouristLiveStatus tourist) {
-    showDialog(
+    final bool stale = _isStaleReference(tourist);
+
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(tourist.name),
+        backgroundColor: AppColors.cardWhite,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: AppColors.borderLight, width: 1),
+        ),
+        title: Text(
+          tourist.name,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -344,9 +1262,32 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
             const SizedBox(height: 6),
             Text('Estado: ${tourist.statusMessage}'),
             const SizedBox(height: 6),
-            Text('Batería: ${tourist.batteryLevel}%'),
-            const SizedBox(height: 6),
-            Text('Última señal: Hace ${DateTime.now().difference(tourist.lastSeen).inMinutes} min'),
+            Text(
+              'Captura (capturedAt): ${_formatTime(tourist.lastSeen)} (${_formatAge(tourist.lastSeen)})',
+            ),
+            if (tourist.receivedAt != null) ...[
+              const SizedBox(height: 4),
+              Text('Recepción (receivedAt): ${_formatTime(tourist.receivedAt)}'),
+            ],
+            if (stale) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.statusWarning, width: 1),
+                ),
+                child: const Text(
+                  'Antigüedad > 2 min: dato antiguo de referencia, no posición actual.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
         actions: [
@@ -356,12 +1297,13 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryBurgundy,
+              elevation: 0,
+              backgroundColor: AppColors.primaryTerracotta,
               foregroundColor: Colors.white,
             ),
             onPressed: () {
               Navigator.pop(ctx);
-              _mapController.move(tourist.position, 17.0);
+              _mapController.move(tourist.position, 16.0);
             },
             child: const Text('Localizar en Mapa'),
           ),

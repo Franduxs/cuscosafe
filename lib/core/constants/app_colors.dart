@@ -8,6 +8,10 @@ class AppColors {
   static const Color primaryBurgundy = Color(0xFFB65B52);   // Compatibilidad (Terracota)
   static const Color darkStone = Color(0xFF28323D);         // Fondo oscuro
   static const Color surfaceLight = Color(0xFFF8F9FA);      // Superficie limpia
+  static const Color cardWhite = Color(0xFFFFFFFF);         // Tarjetas planas
+  static const Color borderLight = Color(0xFFD8DEE4);       // Borde sutil 1px
+  static const Color textPrimary = Color(0xFF1F2933);       // Texto principal sobrio
+  static const Color textSecondary = Color(0xFF52606D);     // Texto secundario legible
 
   // Estados Operativos
   static const Color sosEmergency = Color(0xFFE63946);      // Alerta de auxilio

@@ -1,65 +1,942 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3060;
+const PORT = Number(process.env.PORT || 3060);
+const STALE_LOCATION_SECONDS = 120;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=UTF-8',
   '.js': 'application/javascript; charset=UTF-8',
   '.css': 'text/css; charset=UTF-8',
-  '.json': 'application/json',
+  '.json': 'application/json; charset=UTF-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon'
 };
 
-const server = http.createServer((req, res) => {
-  let urlPath = req.url.split('?')[0];
-  if (urlPath.startsWith('/cuscosafe')) {
-    urlPath = urlPath.slice('/cuscosafe'.length);
-  }
-  if (urlPath === '' || urlPath === '/') {
-    urlPath = '/index.html';
-  }
+export const TOUR_POINTS = [
+  { id: 'qenqo', order: 1, name: "Q'enqo", lat: -13.5091, lng: -71.9708, category: 'Complejo Arqueológico' },
+  { id: 'tambomachay', order: 2, name: 'Tambomachay', lat: -13.4803, lng: -71.9672, category: 'Complejo Arqueológico' },
+  { id: 'pucapucara', order: 3, name: 'Puca Pucara', lat: -13.4832, lng: -71.9616, category: 'Complejo Arqueológico' },
+  { id: 'sacsayhuaman', order: 4, name: 'Sacsayhuamán', lat: -13.5080, lng: -71.9816, category: 'Complejo Arqueológico' },
+  { id: 'sancristobal', order: 5, name: 'San Cristóbal', lat: -13.5133, lng: -71.9806, category: 'Mirador / Templo' },
+  { id: 'plaza_armas', order: 6, name: 'Plaza de Armas', lat: -13.5160, lng: -71.9788, category: 'Centro Histórico' },
+  { id: 'pampa_castillo', order: 7, name: 'Pampa del Castillo', lat: -13.5191, lng: -71.9767, category: 'Tramo Urbano' },
+  { id: 'qoricancha', order: 8, name: 'Qoricancha', lat: -13.5204, lng: -71.9754, category: 'Complejo Arqueológico' }
+];
 
-  const safePath = path.normalize(urlPath).replace(/^(\.\.[\/\\])+/, '');
-  const filePath = path.join(__dirname, safePath);
-  const ext = path.extname(filePath).toLowerCase();
+export const AGENCY_OFFICE = {
+  name: 'EPG YUYARIY S.A.C.',
+  ruc: '20614359863',
+  address: 'Av. El Sol 627-A int. 201, Centro Histórico, Cusco',
+  lat: -13.5186,
+  lng: -71.9772
+};
 
-  fs.readFile(filePath, (err, data) => {
-    if (err) {
-      if (err.code === 'ENOENT') {
-        fs.readFile(path.join(__dirname, 'index.html'), (err2, data2) => {
-          if (err2) {
-            res.writeHead(404, { 'Content-Type': 'text/plain' });
-            res.end('Not Found');
-          } else {
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
-            res.end(data2);
-          }
-        });
-      } else {
-        res.writeHead(500, { 'Content-Type': 'text/plain' });
-        res.end('Server Error');
+const INCIDENT_STEPS = {
+  detectada: 'Incidencia de separación registrada',
+  contacto_intentado: 'Intento de llamada / WhatsApp realizado',
+  busqueda_presencial: 'Búsqueda presencial iniciada (guía permanece con el grupo)',
+  escalada_reservas: 'Incidencia escalada al Área de Reservas',
+  reincorporado: 'Turista reincorporado al grupo'
+};
+
+function createEmptyCheckpoints() {
+  const map = {};
+  for (const pt of TOUR_POINTS) {
+    map[pt.id] = { arrivalAt: null, departureAt: null };
+  }
+  return map;
+}
+
+export function buildDefaultState(nowDate = new Date()) {
+  const nowMs = nowDate.getTime();
+  const isoAgo = (minutes) => new Date(nowMs - minutes * 60_000).toISOString();
+
+  const checkpointsA = createEmptyCheckpoints();
+  checkpointsA.qenqo = { arrivalAt: isoAgo(75), departureAt: isoAgo(58) };
+  checkpointsA.tambomachay = { arrivalAt: isoAgo(50), departureAt: isoAgo(35) };
+  checkpointsA.pucapucara = { arrivalAt: isoAgo(32), departureAt: isoAgo(20) };
+  checkpointsA.sacsayhuaman = { arrivalAt: isoAgo(12), departureAt: null };
+
+  const checkpointsB = createEmptyCheckpoints();
+  checkpointsB.qenqo = { arrivalAt: isoAgo(95), departureAt: isoAgo(80) };
+  checkpointsB.tambomachay = { arrivalAt: isoAgo(70), departureAt: isoAgo(55) };
+  checkpointsB.pucapucara = { arrivalAt: isoAgo(50), departureAt: isoAgo(38) };
+  checkpointsB.sacsayhuaman = { arrivalAt: isoAgo(30), departureAt: isoAgo(16) };
+  checkpointsB.sancristobal = { arrivalAt: isoAgo(13), departureAt: isoAgo(6) };
+  checkpointsB.plaza_armas = { arrivalAt: isoAgo(4), departureAt: null };
+
+  return {
+    tours: {
+      'grupo-a': {
+        id: 'grupo-a',
+        name: 'City Tour VR — Grupo A',
+        tourName: 'City Tour VR',
+        groupLabel: 'Grupo A',
+        technicianName: 'Carlos Quispe',
+        guideName: 'Lucía Condori',
+        status: 'activo',
+        startedAt: isoAgo(80),
+        finishedAt: null,
+        currentPointId: 'sacsayhuaman',
+        checkpoints: checkpointsA,
+        exceptionalAccess: {
+          active: false,
+          reason: '',
+          incidentId: null,
+          enabledAt: null,
+          enabledBy: null,
+          endedAt: null
+        }
+      },
+      'grupo-b': {
+        id: 'grupo-b',
+        name: 'City Tour VR — Grupo B',
+        tourName: 'City Tour VR',
+        groupLabel: 'Grupo B',
+        technicianName: 'Marco Huamán',
+        guideName: 'Rosa Mamani',
+        status: 'activo',
+        startedAt: isoAgo(100),
+        finishedAt: null,
+        currentPointId: 'plaza_armas',
+        checkpoints: checkpointsB,
+        exceptionalAccess: {
+          active: false,
+          reason: '',
+          incidentId: null,
+          enabledAt: null,
+          enabledBy: null,
+          endedAt: null
+        }
       }
+    },
+    tourists: [
+      {
+        id: 'T-A1',
+        tourId: 'grupo-a',
+        name: 'Mateo Paredes',
+        phone: '+51 984 111 201',
+        consentAuthorized: false,
+        consentUpdatedAt: null,
+        lastLocation: null,
+        locationHistory: []
+      },
+      {
+        id: 'T-A2',
+        tourId: 'grupo-a',
+        name: 'Ana García',
+        phone: '+51 984 111 202',
+        consentAuthorized: true,
+        consentUpdatedAt: isoAgo(78),
+        lastLocation: {
+          lat: -13.5082,
+          lng: -71.9814,
+          accuracy: 8,
+          capturedAt: isoAgo(0.5),
+          receivedAt: isoAgo(0.4)
+        },
+        locationHistory: []
+      },
+      {
+        id: 'T-A3',
+        tourId: 'grupo-a',
+        name: 'Luis Mendoza',
+        phone: '+51 984 111 203',
+        consentAuthorized: true,
+        consentUpdatedAt: isoAgo(77),
+        lastLocation: {
+          lat: -13.5094,
+          lng: -71.9803,
+          accuracy: 16,
+          capturedAt: isoAgo(4.2),
+          receivedAt: isoAgo(3.8)
+        },
+        locationHistory: []
+      },
+      {
+        id: 'T-A4',
+        tourId: 'grupo-a',
+        name: 'Sofía Torres',
+        phone: '+51 984 111 204',
+        consentAuthorized: false,
+        consentUpdatedAt: isoAgo(76),
+        lastLocation: null,
+        locationHistory: []
+      },
+      {
+        id: 'T-B1',
+        tourId: 'grupo-b',
+        name: 'Diego Rojas',
+        phone: '+51 984 222 301',
+        consentAuthorized: true,
+        consentUpdatedAt: isoAgo(95),
+        lastLocation: {
+          lat: -13.5161,
+          lng: -71.9789,
+          accuracy: 6,
+          capturedAt: isoAgo(0.6),
+          receivedAt: isoAgo(0.5)
+        },
+        locationHistory: []
+      },
+      {
+        id: 'T-B2',
+        tourId: 'grupo-b',
+        name: 'Valeria Vega',
+        phone: '+51 984 222 302',
+        consentAuthorized: true,
+        consentUpdatedAt: isoAgo(94),
+        lastLocation: {
+          lat: -13.5166,
+          lng: -71.9782,
+          accuracy: 12,
+          capturedAt: isoAgo(1.2),
+          receivedAt: isoAgo(1.0)
+        },
+        locationHistory: []
+      }
+    ],
+    sosAlerts: [],
+    incidents: []
+  };
+}
+
+function parseJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 1_000_000) {
+        reject(Object.assign(new Error('Payload demasiado grande'), { statusCode: 413 }));
+        req.destroy();
+      }
+    });
+    req.on('end', () => {
+      if (!raw.trim()) {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(Object.assign(new Error('Se esperaba un objeto JSON válido'), { statusCode: 400 }));
+          return;
+        }
+        resolve(parsed);
+      } catch {
+        reject(Object.assign(new Error('JSON inválido'), { statusCode: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=UTF-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function sanitizeTimeInput(rawTime, fallbackDate) {
+  if (!rawTime) return fallbackDate.toISOString();
+  if (typeof rawTime === 'string' && /^\d{2}:\d{2}$/.test(rawTime.trim())) {
+    const [hh, mm] = rawTime.trim().split(':').map(Number);
+    const d = new Date(fallbackDate.getTime());
+    d.setHours(hh, mm, 0, 0);
+    return d.toISOString();
+  }
+  const parsed = Date.parse(rawTime);
+  if (Number.isNaN(parsed)) return null;
+  return new Date(parsed).toISOString();
+}
+
+function enrichLocation(loc, nowMs) {
+  if (!loc) return null;
+  const capturedMs = Date.parse(loc.capturedAt);
+  const ageSeconds = Number.isNaN(capturedMs) ? null : Math.max(0, Math.round((nowMs - capturedMs) / 1000));
+  return {
+    lat: loc.lat,
+    lng: loc.lng,
+    accuracy: loc.accuracy,
+    capturedAt: loc.capturedAt,
+    receivedAt: loc.receivedAt,
+    ageSeconds,
+    isStale: ageSeconds !== null && ageSeconds > STALE_LOCATION_SECONDS
+  };
+}
+
+function getPointName(pointId) {
+  return TOUR_POINTS.find((p) => p.id === pointId)?.name || 'Sin registrar';
+}
+
+function getTour(store, tourId) {
+  if (typeof tourId !== 'string' || !Object.hasOwn(store.tours, tourId)) {
+    return null;
+  }
+  return store.tours[tourId];
+}
+
+function buildRoleState(store, { role, tourId, touristId, nowDate }) {
+  const nowMs = nowDate.getTime();
+  const serverTime = nowDate.toISOString();
+
+  if (role === 'tourist') {
+    const activeTourist =
+      store.tourists.find((t) => t.id === touristId) ||
+      store.tourists.find((t) => t.id === 'T-A1') ||
+      store.tourists[0];
+    const tour = store.tours[activeTourist.tourId];
+    const tourActive = tour.status !== 'finalizado';
+
+    return {
+      role: 'tourist',
+      serverTime,
+      points: TOUR_POINTS,
+      agencyOffice: AGENCY_OFFICE,
+      selectableTourists: store.tourists
+        .filter((t) => t.tourId === tour.id)
+        .map((t) => ({ id: t.id, name: t.name, tourId: t.tourId })),
+      tourist: {
+        id: activeTourist.id,
+        tourId: activeTourist.tourId,
+        name: activeTourist.name,
+        phone: activeTourist.phone,
+        consentAuthorized: activeTourist.consentAuthorized,
+        consentUpdatedAt: activeTourist.consentUpdatedAt,
+        lastLocation: tourActive && activeTourist.consentAuthorized
+          ? enrichLocation(activeTourist.lastLocation, nowMs)
+          : null
+      },
+      tour: {
+        id: tour.id,
+        name: tour.name,
+        tourName: tour.tourName,
+        groupLabel: tour.groupLabel,
+        technicianName: tour.technicianName,
+        guideName: tour.guideName,
+        status: tour.status,
+        startedAt: tour.startedAt,
+        finishedAt: tour.finishedAt,
+        currentPointId: tour.currentPointId,
+        currentPointName: getPointName(tour.currentPointId)
+      },
+      sosAlerts: store.sosAlerts
+        .filter((a) => a.touristId === activeTourist.id)
+        .map((a) => ({
+          id: a.id,
+          status: a.status,
+          message: a.message,
+          capturedAt: a.capturedAt,
+          receivedAt: a.receivedAt,
+          attendedAt: a.attendedAt,
+          attendedBy: a.attendedBy,
+          wasOfflineCaptured: a.wasOfflineCaptured
+        }))
+    };
+  }
+
+  if (role === 'technician') {
+    const selectedTour = getTour(store, tourId);
+    if (!selectedTour) return null;
+    const tourActive = selectedTour.status !== 'finalizado';
+
+    const tourists = store.tourists
+      .filter((t) => t.tourId === selectedTour.id)
+      .map((t) => {
+        const canShareLocation = tourActive && t.consentAuthorized;
+        return {
+          id: t.id,
+          tourId: t.tourId,
+          name: t.name,
+          phone: t.phone,
+          consentAuthorized: t.consentAuthorized,
+          consentUpdatedAt: t.consentUpdatedAt,
+          locationRestrictedReason: !tourActive
+            ? 'tour_finalizado'
+            : !t.consentAuthorized
+              ? 'sin_consentimiento'
+              : null,
+          lastLocation: canShareLocation ? enrichLocation(t.lastLocation, nowMs) : null
+        };
+      });
+
+    return {
+      role: 'technician',
+      serverTime,
+      points: TOUR_POINTS,
+      agencyOffice: AGENCY_OFFICE,
+      availableTours: Object.values(store.tours).map((t) => ({
+        id: t.id,
+        name: t.name,
+        tourName: t.tourName,
+        groupLabel: t.groupLabel,
+        status: t.status
+      })),
+      tour: {
+        ...selectedTour,
+        currentPointName: getPointName(selectedTour.currentPointId)
+      },
+      tourists,
+      sosAlerts: store.sosAlerts
+        .filter((a) => a.tourId === selectedTour.id)
+        .map((a) => ({
+          ...a,
+          lat: tourActive ? a.lat : null,
+          lng: tourActive ? a.lng : null,
+          accuracy: tourActive ? a.accuracy : null
+        })),
+      incidents: store.incidents.filter((inc) => inc.tourId === selectedTour.id)
+    };
+  }
+
+  if (role === 'reservas') {
+    const selectedTour = getTour(store, tourId);
+    if (!selectedTour) return null;
+    const tourActive = selectedTour.status !== 'finalizado';
+    const allowCoords = tourActive && Boolean(selectedTour.exceptionalAccess?.active);
+
+    const tourists = store.tourists
+      .filter((t) => t.tourId === selectedTour.id)
+      .map((t) => {
+        const base = {
+          id: t.id,
+          tourId: t.tourId,
+          name: t.name,
+          consentAuthorized: t.consentAuthorized
+        };
+        if (allowCoords && t.consentAuthorized) {
+          return {
+            ...base,
+            lastLocation: enrichLocation(t.lastLocation, nowMs)
+          };
+        }
+        return base;
+      });
+
+    return {
+      role: 'reservas',
+      serverTime,
+      points: TOUR_POINTS,
+      agencyOffice: AGENCY_OFFICE,
+      availableTours: Object.values(store.tours).map((t) => ({
+        id: t.id,
+        name: t.name,
+        tourName: t.tourName,
+        groupLabel: t.groupLabel,
+        status: t.status,
+        currentPointId: t.currentPointId,
+        currentPointName: getPointName(t.currentPointId),
+        startedAt: t.startedAt,
+        finishedAt: t.finishedAt,
+        exceptionalAccess: t.exceptionalAccess
+      })),
+      tour: {
+        ...selectedTour,
+        currentPointName: getPointName(selectedTour.currentPointId)
+      },
+      locationsAccessible: allowCoords,
+      tourists,
+      incidents: store.incidents.filter((inc) => inc.tourId === selectedTour.id),
+      sosAlerts: store.sosAlerts
+        .filter((a) => a.tourId === selectedTour.id)
+        .map((a) => ({
+          id: a.id,
+          tourId: a.tourId,
+          touristId: a.touristId,
+          touristName: a.touristName,
+          status: a.status,
+          message: a.message,
+          capturedAt: a.capturedAt,
+          receivedAt: a.receivedAt,
+          attendedAt: a.attendedAt,
+          wasOfflineCaptured: a.wasOfflineCaptured,
+          ...(allowCoords ? { lat: a.lat, lng: a.lng, accuracy: a.accuracy } : {})
+        }))
+    };
+  }
+
+  return null;
+}
+
+export function createAppServer(options = {}) {
+  const dataFile =
+    options.dataFile ||
+    process.env.CUSCOSAFE_DATA_FILE ||
+    path.join(__dirname, 'data', 'cuscosafe-state.json');
+  const getNow = typeof options.now === 'function' ? options.now : () => new Date();
+
+  function ensureDataDir() {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+  }
+
+  function persistState(store) {
+    ensureDataDir();
+    fs.writeFileSync(dataFile, JSON.stringify(store, null, 2), 'utf-8');
+  }
+
+  function loadState() {
+    try {
+      if (fs.existsSync(dataFile)) {
+        const raw = fs.readFileSync(dataFile, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.tours && Array.isArray(parsed.tourists)) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('No se pudo leer estado persistido, regenerando estado inicial:', err.message);
+    }
+    const initial = buildDefaultState(getNow());
+    persistState(initial);
+    return initial;
+  }
+
+  let store = loadState();
+
+  async function handleApi(req, res, urlObj) {
+    const pathname = urlObj.pathname;
+    const method = req.method || 'GET';
+
+    if (method === 'GET' && pathname === '/api/state') {
+      const role = urlObj.searchParams.get('role') || 'tourist';
+      if (!['tourist', 'technician', 'reservas'].includes(role)) {
+        return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
+      }
+      const hasTourId = urlObj.searchParams.has('tourId') && urlObj.searchParams.get('tourId') !== '';
+      const tourId = hasTourId ? urlObj.searchParams.get('tourId') : 'grupo-a';
+      const touristId = urlObj.searchParams.get('touristId') || 'T-A1';
+      if ((role === 'technician' || role === 'reservas') && !getTour(store, tourId)) {
+        return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      }
+      const payload = buildRoleState(store, { role, tourId, touristId, nowDate: getNow() });
+      if (!payload) {
+        return sendJson(res, 404, { error: 'Recurso no encontrado.' });
+      }
+      return sendJson(res, 200, payload);
+    }
+
+    if (method === 'POST' && pathname === '/api/tourist/consent') {
+      const body = await parseJsonBody(req);
+      const tourist = store.tourists.find((t) => t.id === body.touristId);
+      if (!tourist) return sendJson(res, 404, { error: 'Turista no encontrado.' });
+      const tour = getTour(store, tourist.tourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      if (body.authorized && tour.status === 'finalizado') {
+        return sendJson(res, 403, { error: 'El tour ha finalizado; no se puede iniciar seguimiento.' });
+      }
+      const nowIso = getNow().toISOString();
+      tourist.consentAuthorized = Boolean(body.authorized);
+      tourist.consentUpdatedAt = nowIso;
+      if (!tourist.consentAuthorized) {
+        tourist.lastLocation = null;
+        tourist.locationHistory = [];
+      }
+      persistState(store);
+      return sendJson(res, 200, {
+        ok: true,
+        touristId: tourist.id,
+        consentAuthorized: tourist.consentAuthorized,
+        consentUpdatedAt: tourist.consentUpdatedAt
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/tourist/location') {
+      const body = await parseJsonBody(req);
+      const tourist = store.tourists.find((t) => t.id === body.touristId);
+      if (!tourist) return sendJson(res, 404, { error: 'Turista no encontrado.' });
+      const tour = getTour(store, tourist.tourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      if (!tourist.consentAuthorized) {
+        return sendJson(res, 403, { error: 'Ubicación no autorizada por el turista.' });
+      }
+      if (tour.status === 'finalizado') {
+        return sendJson(res, 403, { error: 'El tour ha finalizado; seguimiento detenido.' });
+      }
+
+      const rawPoints = Array.isArray(body.points)
+        ? body.points
+        : [{ lat: body.lat, lng: body.lng, accuracy: body.accuracy, capturedAt: body.capturedAt }];
+
+      if (rawPoints.length === 0 || rawPoints.length > 100) {
+        return sendJson(res, 400, { error: 'El lote debe contener entre 1 y 100 puntos de ubicación.' });
+      }
+
+      const serverNow = getNow();
+      const receivedAt = serverNow.toISOString();
+      const accepted = [];
+
+      for (const pt of rawPoints) {
+        if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
+          return sendJson(res, 400, { error: 'Formato de punto de ubicación inválido.' });
+        }
+        const lat = Number(pt.lat);
+        const lng = Number(pt.lng);
+        const accuracy = pt.accuracy !== undefined && pt.accuracy !== null ? Math.round(Number(pt.accuracy)) : 10;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+          return sendJson(res, 400, { error: 'Coordenadas lat/lng inválidas.' });
+        }
+        const capturedAt = sanitizeTimeInput(pt.capturedAt, serverNow);
+        if (!capturedAt) {
+          return sendJson(res, 400, { error: 'capturedAt inválido.' });
+        }
+        accepted.push({ lat, lng, accuracy: Number.isFinite(accuracy) ? accuracy : 10, capturedAt, receivedAt });
+      }
+
+      accepted.sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt));
+      const latest = accepted[accepted.length - 1];
+      tourist.lastLocation = latest;
+      tourist.locationHistory = [...accepted, ...(tourist.locationHistory || [])].slice(0, 50);
+      persistState(store);
+
+      return sendJson(res, 200, {
+        ok: true,
+        acceptedCount: accepted.length,
+        receivedAt,
+        lastLocation: enrichLocation(latest, serverNow.getTime())
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/sos') {
+      const body = await parseJsonBody(req);
+      const tourist = store.tourists.find((t) => t.id === body.touristId);
+      if (!tourist) return sendJson(res, 404, { error: 'Turista no encontrado.' });
+      const requestedTourId = body.tourId !== undefined ? body.tourId : tourist.tourId;
+      const tour = getTour(store, requestedTourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      if (tour.status === 'finalizado') {
+        return sendJson(res, 409, { error: 'El tour ya finalizó.' });
+      }
+
+      const serverNow = getNow();
+      const receivedAt = serverNow.toISOString();
+      const capturedAt = sanitizeTimeInput(body.capturedAt, serverNow);
+      if (!capturedAt) return sendJson(res, 400, { error: 'capturedAt inválido.' });
+
+      const lat = body.lat !== null && body.lat !== undefined && Number.isFinite(Number(body.lat))
+        ? Number(body.lat)
+        : (tourist.consentAuthorized ? tourist.lastLocation?.lat ?? null : null);
+      const lng = body.lng !== null && body.lng !== undefined && Number.isFinite(Number(body.lng))
+        ? Number(body.lng)
+        : (tourist.consentAuthorized ? tourist.lastLocation?.lng ?? null : null);
+      const accuracy = body.accuracy !== null && body.accuracy !== undefined && Number.isFinite(Number(body.accuracy))
+        ? Math.round(Number(body.accuracy))
+        : (tourist.consentAuthorized ? tourist.lastLocation?.accuracy ?? null : null);
+
+      const delayMs = Date.parse(receivedAt) - Date.parse(capturedAt);
+      const msg = typeof body.message === 'string' && body.message.trim()
+        ? body.message.trim().slice(0, 240)
+        : 'Solicitud de asistencia SOS';
+      const alert = {
+        id: 'SOS-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+        tourId: tour.id,
+        touristId: tourist.id,
+        touristName: tourist.name,
+        status: 'enviada_recibida',
+        message: msg,
+        lat,
+        lng,
+        accuracy,
+        capturedAt,
+        receivedAt,
+        wasOfflineCaptured: Boolean(body.offlineCaptured) || delayMs > 15_000,
+        attendedAt: null,
+        attendedBy: null
+      };
+
+      store.sosAlerts.unshift(alert);
+      persistState(store);
+      return sendJson(res, 201, { ok: true, alert });
+    }
+
+    const sosAttendMatch = pathname.match(/^\/api\/sos\/([^/]+)\/attend$/);
+    if (method === 'POST' && sosAttendMatch) {
+      const alertId = decodeURIComponent(sosAttendMatch[1]);
+      const alert = store.sosAlerts.find((a) => a.id === alertId);
+      if (!alert) return sendJson(res, 404, { error: 'Alerta SOS no encontrada.' });
+      const body = await parseJsonBody(req);
+      const tour = getTour(store, alert.tourId);
+      const techName = typeof body.technicianName === 'string' && body.technicianName.trim()
+        ? body.technicianName.trim().slice(0, 120)
+        : tour?.technicianName || 'Técnico acompañante';
+      alert.status = 'atendida';
+      alert.attendedAt = getNow().toISOString();
+      alert.attendedBy = techName;
+      persistState(store);
+      return sendJson(res, 200, { ok: true, alert });
+    }
+
+    if (method === 'POST' && pathname === '/api/incidents') {
+      const body = await parseJsonBody(req);
+      const tour = getTour(store, body.tourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      const tourist = store.tourists.find((t) => t.id === body.touristId && t.tourId === tour.id);
+      if (!tourist) return sendJson(res, 404, { error: 'Turista no pertenece al tour indicado.' });
+
+      const nowIso = getNow().toISOString();
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+      const incident = {
+        id: 'INC-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+        tourId: tour.id,
+        touristId: tourist.id,
+        touristName: tourist.name,
+        status: 'abierta',
+        currentStep: 'detectada',
+        guideWithGroup: true,
+        notes: note,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        reincorporatedAt: null,
+        steps: [
+          {
+            step: 'detectada',
+            label: INCIDENT_STEPS.detectada,
+            at: nowIso,
+            note
+          }
+        ]
+      };
+      store.incidents.unshift(incident);
+      persistState(store);
+      return sendJson(res, 201, { ok: true, incident });
+    }
+
+    const incStepMatch = pathname.match(/^\/api\/incidents\/([^/]+)\/step$/);
+    if (method === 'POST' && incStepMatch) {
+      const incId = decodeURIComponent(incStepMatch[1]);
+      const incident = store.incidents.find((i) => i.id === incId);
+      if (!incident) return sendJson(res, 404, { error: 'Incidencia no encontrada.' });
+      const body = await parseJsonBody(req);
+      const step = body.step;
+      if (typeof step !== 'string' || !Object.hasOwn(INCIDENT_STEPS, step) || step === 'detectada') {
+        return sendJson(res, 400, { error: 'Paso de incidencia inválido.' });
+      }
+
+      const nowIso = getNow().toISOString();
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+      incident.currentStep = step;
+      incident.updatedAt = nowIso;
+      if (step === 'escalada_reservas') {
+        incident.status = 'escalada_reservas';
+      } else if (step === 'reincorporado') {
+        incident.status = 'reincorporado';
+        incident.reincorporatedAt = nowIso;
+      }
+      incident.steps.push({
+        step,
+        label: INCIDENT_STEPS[step],
+        at: nowIso,
+        note
+      });
+      persistState(store);
+      return sendJson(res, 200, { ok: true, incident });
+    }
+
+    if (method === 'POST' && pathname === '/api/reservas/schedule') {
+      const body = await parseJsonBody(req);
+      const tour = getTour(store, body.tourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      const timestamp = sanitizeTimeInput(body.time, getNow());
+      if (!timestamp) return sendJson(res, 400, { error: 'Hora de registro inválida.' });
+
+      const action = body.action;
+      if (action === 'start') {
+        tour.status = 'activo';
+        tour.startedAt = timestamp;
+        tour.finishedAt = null;
+      } else if (action === 'arrival' || action === 'departure') {
+        if (typeof body.pointId !== 'string' || !Object.hasOwn(tour.checkpoints, body.pointId)) {
+          return sendJson(res, 400, { error: 'Complejo del itinerario inválido.' });
+        }
+        if (action === 'arrival') {
+          tour.checkpoints[body.pointId].arrivalAt = timestamp;
+          tour.currentPointId = body.pointId;
+        } else {
+          tour.checkpoints[body.pointId].departureAt = timestamp;
+        }
+      } else if (action === 'finish') {
+        tour.status = 'finalizado';
+        tour.finishedAt = timestamp;
+        if (tour.exceptionalAccess?.active) {
+          tour.exceptionalAccess.active = false;
+          tour.exceptionalAccess.endedAt = timestamp;
+        }
+      } else {
+        return sendJson(res, 400, { error: 'Acción de horario inválida.' });
+      }
+
+      persistState(store);
+      return sendJson(res, 200, { ok: true, tour });
+    }
+
+    if (method === 'POST' && pathname === '/api/reservas/exceptional-access') {
+      const body = await parseJsonBody(req);
+      const tour = getTour(store, body.tourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      const nowIso = getNow().toISOString();
+
+      if (body.action === 'enable') {
+        if (tour.status === 'finalizado') {
+          return sendJson(res, 409, { error: 'El tour está finalizado; no procede acceso excepcional.' });
+        }
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+        const inc = typeof body.incidentId === 'string' && body.incidentId
+          ? store.incidents.find((i) => i.id === body.incidentId && i.tourId === tour.id)
+          : null;
+        const effectiveReason = reason || (inc ? `Incidencia ${inc.id}: ${inc.touristName}` : '');
+        if (!effectiveReason) {
+          return sendJson(res, 400, { error: 'Debe indicar el motivo o incidencia escalada para habilitar el acceso excepcional.' });
+        }
+        const authorizedBy = typeof body.authorizedBy === 'string' && body.authorizedBy.trim()
+          ? body.authorizedBy.trim().slice(0, 120)
+          : 'Área de Reservas';
+        tour.exceptionalAccess = {
+          active: true,
+          reason: effectiveReason,
+          incidentId: inc ? inc.id : null,
+          enabledAt: nowIso,
+          enabledBy: authorizedBy,
+          endedAt: null
+        };
+      } else if (body.action === 'disable') {
+        tour.exceptionalAccess = {
+          ...tour.exceptionalAccess,
+          active: false,
+          endedAt: nowIso
+        };
+      } else {
+        return sendJson(res, 400, { error: 'Acción de acceso excepcional inválida.' });
+      }
+
+      persistState(store);
+      return sendJson(res, 200, { ok: true, tour });
+    }
+
+    if (method === 'POST' && pathname === '/api/demo/reset') {
+      store = buildDefaultState(getNow());
+      persistState(store);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    return sendJson(res, 404, { error: 'Endpoint no encontrado.' });
+  }
+
+  const PUBLIC_STATIC_FILES = new Set([
+    'index.html',
+    'app.js',
+    'style.css',
+    'manifest.json',
+    'sw.js',
+    'favicon.ico'
+  ]);
+  const ALLOWED_ICON_EXTS = new Set(['.png', '.jpg', '.jpeg', '.svg', '.ico']);
+
+  function serveStatic(req, res, rawPath) {
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(rawPath);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      res.end('Bad Request');
       return;
     }
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    res.writeHead(200, {
-      'Content-Type': contentType,
-      'Cache-Control': 'no-cache',
-      'Service-Worker-Allowed': '/'
-    });
-    res.end(data);
-  });
-});
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`CuscoSafe Web PWA escuchando en http://127.0.0.1:${PORT}`);
-});
+    const urlPath = decodedPath === '' || decodedPath === '/' ? 'index.html' : decodedPath.replace(/^[/\\]+/, '');
+    const filePath = path.resolve(__dirname, urlPath);
+    const rel = path.relative(__dirname, filePath);
+
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      res.end('Not Found');
+      return;
+    }
+
+    const lowerRel = rel.replace(/\\/g, '/').toLowerCase();
+    const segments = lowerRel.split('/');
+    const hasHiddenSegment = segments.some((seg) => seg.startsWith('.'));
+    const blockedFiles = new Set(['server.js', 'package.json', 'caddyfile']);
+    const isBlockedPrefix =
+      blockedFiles.has(lowerRel) ||
+      segments[0] === 'data' ||
+      segments[0] === 'test';
+
+    const ext = path.extname(lowerRel);
+    const isAllowedIcon =
+      segments.length === 2 &&
+      segments[0] === 'icons' &&
+      ALLOWED_ICON_EXTS.has(ext);
+    const isAllowedPublic = PUBLIC_STATIC_FILES.has(lowerRel) || isAllowedIcon;
+
+    if (hasHiddenSegment || isBlockedPrefix || !isAllowedPublic) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+      res.end('Not Found');
+      return;
+    }
+
+    fs.readFile(filePath, (err, data) => {
+      if (err) {
+        if (err.code === 'ENOENT') {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=UTF-8' });
+          res.end('Not Found');
+        } else {
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=UTF-8' });
+          res.end('Server Error');
+        }
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+        'Service-Worker-Allowed': '/'
+      });
+      res.end(data);
+    });
+  }
+
+  return http.createServer(async (req, res) => {
+    try {
+      const urlObj = new URL(req.url, 'http://127.0.0.1');
+      if (urlObj.pathname === '/cuscosafe') {
+        res.writeHead(308, { Location: `/cuscosafe/${urlObj.search}` });
+        res.end();
+        return;
+      }
+      if (urlObj.pathname.startsWith('/cuscosafe/')) {
+        urlObj.pathname = urlObj.pathname.slice('/cuscosafe'.length) || '/';
+      }
+
+      if (urlObj.pathname.startsWith('/api/')) {
+        await handleApi(req, res, urlObj);
+        return;
+      }
+
+      serveStatic(req, res, urlObj.pathname);
+    } catch (err) {
+      const status = err.statusCode || 500;
+      sendJson(res, status, { error: err.message || 'Error interno del servidor' });
+    }
+  });
+}
+
+const isEntrypoint =
+  process.env.CUSCOSAFE_NO_AUTOSTART !== '1' &&
+  ((process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) ||
+    (process.env.pm_exec_path && path.resolve(process.env.pm_exec_path) === path.resolve(__filename)));
+
+if (isEntrypoint) {
+  const server = createAppServer();
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`CuscoSafe Web PWA escuchando en http://127.0.0.1:${PORT}`);
+  });
+}

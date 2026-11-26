@@ -49,3 +49,6 @@ build_artifact/
 *.jks
 google-services.json
 GoogleService-Info.plist
+
+# CuscoSafe Web runtime data
+web/data/

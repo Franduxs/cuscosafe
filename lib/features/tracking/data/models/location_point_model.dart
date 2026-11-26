@@ -30,7 +30,7 @@ class LocationPointModel extends LocationPoint {
 
   /// Conversión a Map para almacenamiento local en SQLite
   Map<String, dynamic> toMap() {
-    return {
+    return <String, dynamic>{
       if (id != null) 'id': id,
       'tour_id': tourId,
       'user_id': userId,
@@ -43,17 +43,13 @@ class LocationPointModel extends LocationPoint {
     };
   }
 
-  /// Conversión de payload para Cloud Firestore (NoSQL)
-  Map<String, dynamic> toFirestore() {
-    return {
-      'tour_id': tourId,
-      'user_id': userId,
-      'latitude': latitude,
-      'longitude': longitude,
-      'accuracy': accuracy,
-      'speed': speed,
-      'timestamp': timestamp.toIso8601String(),
-      'synced_at': DateTime.now().toIso8601String(),
+  /// Conversión de punto para POST /api/tourist/location
+  Map<String, dynamic> toApiPoint() {
+    return <String, dynamic>{
+      'lat': latitude,
+      'lng': longitude,
+      'accuracy': accuracy.round(),
+      'capturedAt': timestamp.toUtc().toIso8601String(),
     };
   }
 }

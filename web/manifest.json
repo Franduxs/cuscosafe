@@ -1,7 +1,7 @@
 {
-  "name": "CuscoSafe - EPG YUYARIY S.A.C. (City Tour VR)",
+  "name": "CuscoSafe - EPG YUYARIY S.A.C.",
   "short_name": "CuscoSafe",
-  "description": "Sistema Inteligente Offline-First de Asistencia y Monitoreo para EPG YUYARIY S.A.C. · Tours con Realidad Virtual",
+  "description": "Aplicación de apoyo para localización autorizada de turistas, solicitud SOS y control de horarios operativos de EPG YUYARIY S.A.C.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
