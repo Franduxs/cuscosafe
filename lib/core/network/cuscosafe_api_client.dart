@@ -61,8 +61,9 @@ class CuscosafeApiClient {
   }) async {
     final Uri uri = _buildUri(path, queryParameters);
 
-    if (_handler != null) {
-      return _handler!(method, uri, body);
+    final HttpJsonHandler? handler = _handler;
+    if (handler != null) {
+      return handler(method, uri, body);
     }
 
     final HttpClient client = HttpClient()..connectionTimeout = timeout;

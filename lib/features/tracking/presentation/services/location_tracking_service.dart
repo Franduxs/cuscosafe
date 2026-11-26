@@ -172,8 +172,9 @@ class LocationTrackingService with ChangeNotifier {
     );
 
     notifyListeners();
-    if (_onPointCaptured != null) {
-      await _onPointCaptured!.call();
+    final Future<void> Function()? callback = _onPointCaptured;
+    if (callback != null) {
+      await callback();
     }
   }
 
@@ -191,8 +192,9 @@ class LocationTrackingService with ChangeNotifier {
 
     Position? resolved;
     try {
-      if (_positionResolver != null) {
-        resolved = await _positionResolver!();
+      final Future<Position?> Function()? resolver = _positionResolver;
+      if (resolver != null) {
+        resolved = await resolver();
       } else {
         resolved = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,

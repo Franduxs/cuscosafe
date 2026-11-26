@@ -538,10 +538,11 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
                 ? 'Conectado'
                 : 'Modo Offline (Store & Forward)',
             onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
               await syncDispatcher.syncPendingData();
               await _loadTouristState();
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
+              messenger.showSnackBar(
                 SnackBar(
                   content: Text(
                     syncDispatcher.isOnline
