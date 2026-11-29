@@ -30,8 +30,8 @@ class OracleSyncBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.border),
+        color: AppColors.surfaceLight,
+        border: Border.all(color: AppColors.borderLight),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -77,7 +77,7 @@ class OracleSyncBanner extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
+                        color: AppColors.primaryTerracotta,
                       ),
                     ),
                   ),
@@ -86,7 +86,7 @@ class OracleSyncBanner extends StatelessWidget {
           ),
           if (metrics != null && metrics!.isNotEmpty) ...[
             const SizedBox(height: 6),
-            const Divider(height: 1, color: AppColors.border),
+            const Divider(height: 1, color: AppColors.borderLight),
             const SizedBox(height: 6),
             Wrap(
               spacing: 12,

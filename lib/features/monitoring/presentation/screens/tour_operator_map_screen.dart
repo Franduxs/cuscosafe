@@ -171,7 +171,7 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           await _datasource.fetchTechnicianState(_selectedTourId);
       Map<String, dynamic>? metrics;
       try {
-        metrics = await _apiClient.fetchMetrics(
+        metrics = await CuscoSafeApiClient().fetchMetrics(
           role: 'tecnico',
           tourId: _selectedTourId,
         );

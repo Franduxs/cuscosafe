@@ -486,7 +486,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
         children: [
           OracleSyncBanner(
             isOnline: !_usingLocalFallback,
-            isSyncing: _isLoading,
+            isSyncing: false,
             metrics: _oracleMetrics,
             onSyncPressed: _loadReservasState,
           ),
