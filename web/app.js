@@ -1524,3 +1524,32 @@ async function refreshMetrics() {
     panel.hidden = true;
   }
 }
+
+/* Sub-navegación de pestañas en paneles administrativos (Técnico / Reservas) */
+document.addEventListener('click', (event) => {
+  const btn = event.target.closest('.admin-tab-btn');
+  if (!btn) return;
+  const tabsWrap = btn.closest('.admin-tabs');
+  if (!tabsWrap) return;
+
+  const filter = btn.dataset.adminFilter || 'all';
+  const view = tabsWrap.closest('.view-section');
+  if (!view) return;
+
+  tabsWrap.querySelectorAll('.admin-tab-btn').forEach((item) => {
+    item.classList.toggle('is-active', item === btn);
+  });
+
+  if (view.id === 'view-reservas') {
+    const metricsPanel = document.getElementById('metrics-panel');
+    if (metricsPanel) {
+      metricsPanel.hidden = filter !== 'all' && filter !== 'metrics';
+    }
+  }
+
+  view.querySelectorAll('[data-admin-section]').forEach((card) => {
+    const section = card.dataset.adminSection;
+    const show = filter === 'all' || section === filter;
+    card.classList.toggle('hidden', !show);
+  });
+});

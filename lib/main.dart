@@ -120,28 +120,69 @@ class _CuscoSafeAppState extends State<CuscoSafeApp> {
           ),
           bottomNavigationBar: Container(
             decoration: const BoxDecoration(
+              color: AppColors.cardWhite,
               border: Border(
                 top: BorderSide(color: AppColors.borderLight, width: 1),
               ),
             ),
-            child: BottomNavigationBar(
-              currentIndex: _currentRoleIndex,
-              onTap: (index) => setState(() => _currentRoleIndex = index),
-              items: const <BottomNavigationBarItem>[
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.person_pin_circle_outlined),
-                  activeIcon: Icon(Icons.person_pin_circle),
-                  label: 'Turista',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: const BoxDecoration(
+                    color: AppColors.surfaceLight,
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.borderLight, width: 1),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: _currentRoleIndex == 0
+                              ? AppColors.statusSafe
+                              : AppColors.corporateSlate,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _currentRoleIndex == 0
+                            ? 'Vista Cliente · Turista'
+                            : 'Panel de Administración · ${_currentRoleIndex == 1 ? 'Técnico' : 'Reservas'}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.map_outlined),
-                  activeIcon: Icon(Icons.map),
-                  label: 'Técnico',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.event_note_outlined),
-                  activeIcon: Icon(Icons.event_note),
-                  label: 'Reservas',
+                BottomNavigationBar(
+                  currentIndex: _currentRoleIndex,
+                  onTap: (index) => setState(() => _currentRoleIndex = index),
+                  items: const <BottomNavigationBarItem>[
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.person_pin_circle_outlined),
+                      activeIcon: Icon(Icons.person_pin_circle),
+                      label: 'Turista',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.admin_panel_settings_outlined),
+                      activeIcon: Icon(Icons.admin_panel_settings),
+                      label: 'Admin · Técnico',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: Icon(Icons.event_note_outlined),
+                      activeIcon: Icon(Icons.event_note),
+                      label: 'Admin · Reservas',
+                    ),
+                  ],
                 ),
               ],
             ),

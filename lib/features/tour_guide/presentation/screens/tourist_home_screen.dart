@@ -557,7 +557,7 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
         children: [
           OracleSyncBanner(
             isOnline: syncDispatcher.isOnline || _serverOnline,
@@ -568,11 +568,11 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
               await _loadTouristState();
             },
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           _buildTouristSelectorCard(isTourFinished),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           _buildAnomalyBanner(trackingService.lastAnomaly),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           _buildConsentAndFreshnessCard(
             consentActive: consentActive,
             isTourFinished: isTourFinished,
@@ -580,24 +580,46 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
             trackingService: trackingService,
             syncDispatcher: syncDispatcher,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           _buildMapCard(touristLatLng),
-          const SizedBox(height: 6),
-          SosOneTouchButton(
-            tourId: _selectedTourId,
-            userId: _selectedTouristId,
-            isOnline: syncDispatcher.isOnline || _serverOnline,
-            enabled: !isTourFinished,
-            statusOverride: _sosStatusOverride,
-            statusDetail: _sosDetail,
-            locationResolver: widget.sosLocationResolver,
-            persistAlert: widget.persistSosAlert,
-            onAlertTriggered: () async {
-              await syncDispatcher.syncPendingData();
-              await _loadTouristState();
-            },
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.cardWhite,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.borderLight, width: 1),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Asistencia y Emergencia SOS',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SosOneTouchButton(
+                  tourId: _selectedTourId,
+                  userId: _selectedTouristId,
+                  isOnline: syncDispatcher.isOnline || _serverOnline,
+                  enabled: !isTourFinished,
+                  statusOverride: _sosStatusOverride,
+                  statusDetail: _sosDetail,
+                  locationResolver: widget.sosLocationResolver,
+                  persistAlert: widget.persistSosAlert,
+                  onAlertTriggered: () async {
+                    await syncDispatcher.syncPendingData();
+                    await _loadTouristState();
+                  },
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           _buildAlternativeContactsCard(touristLatLng),
         ],
       ),

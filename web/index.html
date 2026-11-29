@@ -15,7 +15,7 @@
 
   <!-- Leaflet 2D (OpenStreetMap) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=20261126-v11">
+  <link rel="stylesheet" href="style.css?v=20261129-v13">
 </head>
 <body>
   <!-- Header -->
@@ -189,6 +189,16 @@
          ROL 2: TÉCNICO ACOMPAÑANTE (Procedimientos C, D, E, H, I)
          ========================================================= -->
     <section id="view-technician" class="view-section" aria-label="Vista Técnico">
+      <div class="admin-subnav card-span-2" role="navigation" aria-label="Secciones de Técnico">
+        <span class="admin-subnav-title">Panel Operativo · Técnico</span>
+        <div class="admin-tabs" data-admin-tabs="technician">
+          <button type="button" class="admin-tab-btn is-active" data-admin-filter="all">Vista general</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="monitoring">Monitoreo en vivo</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="sos">Alertas SOS</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="incidents">Separación (Proc. D)</button>
+        </div>
+      </div>
+
       <article class="card card-span-2">
         <div class="card-header-row">
           <div>
@@ -215,7 +225,7 @@
       </article>
 
       <!-- Mapa Leaflet del Grupo -->
-      <article class="card">
+      <article class="card" data-admin-section="monitoring">
         <div class="card-header-row">
           <h3 class="section-title">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/></svg>
@@ -233,7 +243,7 @@
       </article>
 
       <!-- Lista de Turistas con Regla de Frescura -->
-      <article class="card">
+      <article class="card" data-admin-section="monitoring">
         <div class="card-header-row">
           <h3 class="section-title">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -244,7 +254,7 @@
       </article>
 
       <!-- Solicitudes SOS Recibidas -->
-      <article class="card">
+      <article class="card" data-admin-section="sos">
         <div class="card-header-row">
           <h3 class="section-title">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -255,7 +265,7 @@
       </article>
 
       <!-- Flujo de Separación de Turista (Procedimiento D) -->
-      <article class="card card-span-2">
+      <article class="card card-span-2" data-admin-section="incidents">
         <div class="card-header-row">
           <h3 class="section-title">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
@@ -278,6 +288,16 @@
          ROL 3: ÁREA DE RESERVAS (Procedimientos F, G, I)
          ========================================================= -->
     <section id="view-reservas" class="view-section" aria-label="Vista Área de Reservas">
+      <div class="admin-subnav card-span-2" role="navigation" aria-label="Secciones de Reservas">
+        <span class="admin-subnav-title">Panel Administrativo · Reservas</span>
+        <div class="admin-tabs" data-admin-tabs="reservas">
+          <button type="button" class="admin-tab-btn is-active" data-admin-filter="all">Vista general</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="schedule">Horarios y Complejos</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="exceptional">Acceso Excepcional</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="metrics">Métricas SQLite</button>
+        </div>
+      </div>
+
       <article class="card">
         <div class="card-header-row">
           <div>
@@ -310,7 +330,7 @@
       </article>
 
       <!-- Incidencias Escaladas y Acceso Excepcional (Procedimiento G & Tabla 14) -->
-      <article class="card">
+      <article class="card" data-admin-section="exceptional">
         <div class="card-header-row">
           <h3 class="section-title">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/></svg>
@@ -354,7 +374,7 @@
       </article>
 
       <!-- Registro de Horarios en los 8 Complejos (Procedimiento F) -->
-      <article class="card card-span-2">
+      <article class="card card-span-2" data-admin-section="schedule">
         <div class="card-header-row">
           <h3 class="section-title">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
@@ -502,7 +522,7 @@
   </nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="pwa.js?v=20261126-v11"></script>
-  <script src="app.js?v=20261126-v11"></script>
+  <script src="pwa.js?v=20261129-v13"></script>
+  <script src="app.js?v=20261129-v13"></script>
 </body>
 </html>

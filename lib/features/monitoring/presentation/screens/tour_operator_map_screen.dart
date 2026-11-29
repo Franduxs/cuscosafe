@@ -363,17 +363,19 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
         children: [
+          _buildAdminPanelHeader(),
+          const SizedBox(height: 10),
           OracleSyncBanner(
             isOnline: !_usingLocalFallback,
             isSyncing: _isLoading,
             metrics: _oracleMetrics,
             onSyncPressed: _loadRemoteState,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           _buildGroupSelectorCard(isTourFinished),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           _buildMetricsHUD(
             total: _tourists.length,
             visible: visibleCount,
@@ -416,6 +418,67 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           _buildTouristsListSection(isTourFinished),
           const SizedBox(height: 8),
           _buildSeparationIncidentsSection(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminPanelHeader() {
+    const List<String> sections = <String>[
+      'Mapa en vivo',
+      'Alertas SOS',
+      'Turistas',
+      'Incidentes',
+    ];
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Panel de Administración · Técnico',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: sections
+                .map(
+                  (label) => Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceLight,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: AppColors.borderLight,
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
         ],
       ),
     );

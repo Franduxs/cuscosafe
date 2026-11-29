@@ -484,6 +484,8 @@ class _ReservasScreenState extends State<ReservasScreen> {
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
+          _buildAdminPanelHeader(),
+          const SizedBox(height: 10),
           OracleSyncBanner(
             isOnline: !_usingLocalFallback,
             isSyncing: false,
@@ -532,6 +534,67 @@ class _ReservasScreenState extends State<ReservasScreen> {
           const SizedBox(height: 8),
           ...TourCoordinates.officialComplexes.map(
             (complex) => _buildComplexCard(complex, isTourFinished),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminPanelHeader() {
+    const List<String> sections = <String>[
+      'Control de Tour',
+      'Incidentes',
+      'Acceso Excepcional',
+      '8 Complejos',
+    ];
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Panel de Administración · Reservas',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: sections
+                .map(
+                  (label) => Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceLight,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: AppColors.borderLight,
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
           ),
         ],
       ),
