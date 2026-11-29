@@ -534,6 +534,7 @@ async function refreshState(silent = false) {
     if (data.serverTime) {
       appState.serverClockOffsetMs = Date.parse(data.serverTime) - Date.now();
     }
+    refreshMetrics();
 
     renderActiveRole();
     syncGeoWatchFromState();
@@ -1471,3 +1472,55 @@ window.addEventListener('DOMContentLoaded', () => {
   refreshState(true);
   startTickers();
 });
+
+async function refreshMetrics() {
+  const panel = document.getElementById('metrics-panel');
+  if (!panel) return;
+  if (appState.role === 'tourist') {
+    panel.hidden = true;
+    return;
+  }
+
+  const tourId = appState.role === 'technician' ? appState.techTourId : appState.resTourId;
+  try {
+    const metrics = await apiRequest(`/metrics?role=${encodeURIComponent(appState.role)}&tourId=${encodeURIComponent(tourId)}`);
+    panel.hidden = false;
+    const badge = document.getElementById('metrics-tour-badge');
+    const locEl = document.getElementById('metric-locations');
+    const sosTotalEl = document.getElementById('metric-sos-total');
+    const sosSubEl = document.getElementById('metric-sos-breakdown');
+    const sosAvgEl = document.getElementById('metric-sos-avg');
+    const listEl = document.getElementById('metrics-events-list');
+
+    if (badge) badge.textContent = `SQLite · ${metrics.tourId}`;
+    if (locEl) locEl.textContent = String(metrics.totalLocations ?? 0);
+    if (sosTotalEl) sosTotalEl.textContent = String(metrics.sos?.total ?? 0);
+    if (sosSubEl) {
+      sosSubEl.textContent = `Pend: ${metrics.sos?.pendiente ?? 0} | Rec: ${metrics.sos?.enviada_recibida ?? 0} | Aten: ${metrics.sos?.atendida ?? 0}`;
+    }
+    if (sosAvgEl) {
+      sosAvgEl.textContent =
+        typeof metrics.sos?.avgResponseSeconds === 'number'
+          ? `${metrics.sos.avgResponseSeconds} s`
+          : '--';
+    }
+    if (listEl) {
+      listEl.innerHTML = '';
+      const events = metrics.recentEvents || [];
+      if (events.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'Sin eventos SOS registrados para este tour.';
+        listEl.appendChild(li);
+      } else {
+        for (const ev of events) {
+          const li = document.createElement('li');
+          const when = ev.createdAt ? new Date(ev.createdAt).toLocaleTimeString() : '';
+          li.textContent = `[${ev.status}] ${ev.touristName || ev.touristId} — ${ev.message || 'SOS'} (${when})`;
+          listEl.appendChild(li);
+        }
+      }
+    }
+  } catch {
+    panel.hidden = true;
+  }
+}

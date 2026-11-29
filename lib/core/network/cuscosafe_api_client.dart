@@ -121,6 +121,21 @@ class CuscosafeApiClient {
     return _request('GET', '/state', queryParameters: query);
   }
 
+  /// GET /metrics?role=...&tourId=...
+  Future<Map<String, dynamic>> fetchMetrics({
+    String? role,
+    String? tourId,
+  }) {
+    final Map<String, String> query = <String, String>{};
+    if (role != null && role.isNotEmpty) {
+      query['role'] = role;
+    }
+    if (tourId != null && tourId.isNotEmpty) {
+      query['tourId'] = tourId;
+    }
+    return _request('GET', '/metrics', queryParameters: query);
+  }
+
   /// POST /tourist/consent
   Future<Map<String, dynamic>> setTouristConsent({
     required String touristId,

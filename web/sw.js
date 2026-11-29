@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cuscosafe-v11';
+const CACHE_NAME = 'cuscosafe-v12';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

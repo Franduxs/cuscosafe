@@ -321,4 +321,56 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     });
     assert.equal(batchTooLarge.status, 400);
   });
+
+  it('7. Persistencia SQLite y endpoint /api/metrics sin exposición de coordenadas', async () => {
+    await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', authorized: true })
+    });
+
+    await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
+      method: 'POST',
+      body: JSON.stringify({
+        touristId: 'T-A1',
+        points: [
+          { lat: -13.5081, lng: -71.9815, accuracy: 8 },
+          { lat: -13.5085, lng: -71.9819, accuracy: 6 }
+        ]
+      })
+    });
+
+    const sosRes = await requestJson(`${ctx.baseUrl}/api/sos`, {
+      method: 'POST',
+      body: JSON.stringify({
+        touristId: 'T-A1',
+        tourId: 'grupo-a',
+        message: 'Prueba métricas SQLite',
+        lat: -13.5085,
+        lng: -71.9819
+      })
+    });
+    assert.equal(sosRes.status, 201);
+
+    const sosId = sosRes.body.alert.id;
+    const attendRes = await requestJson(`${ctx.baseUrl}/api/sos/${encodeURIComponent(sosId)}/attend`, {
+      method: 'POST',
+      body: JSON.stringify({
+        attendedBy: 'Técnico QA'
+      })
+    });
+    assert.equal(attendRes.status, 200);
+
+    const metricsRes = await requestJson(`${ctx.baseUrl}/api/metrics?role=reservas&tourId=grupo-a`);
+    assert.equal(metricsRes.status, 200);
+    assert.equal(metricsRes.body.tourId, 'grupo-a');
+    assert.ok(metricsRes.body.totalLocations >= 2);
+    assert.equal(metricsRes.body.sos.total, 1);
+    assert.equal(metricsRes.body.sos.atendida, 1);
+    assert.equal(typeof metricsRes.body.sos.avgResponseSeconds, 'number');
+    assert.ok(Array.isArray(metricsRes.body.recentEvents));
+    for (const ev of metricsRes.body.recentEvents) {
+      assert.equal(ev.lat, undefined);
+      assert.equal(ev.lng, undefined);
+    }
+  });
 });

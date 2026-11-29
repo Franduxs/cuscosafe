@@ -52,3 +52,6 @@ GoogleService-Info.plist
 
 # CuscoSafe Web runtime data
 web/data/
+*.db
+*.db-wal
+*.db-shm

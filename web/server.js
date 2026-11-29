@@ -3,6 +3,13 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import {
+  resolveDbPath,
+  openCuscoSafeDb,
+  loadStateFromDb,
+  persistStateToDb,
+  getMetricsFromDb
+} from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -474,31 +481,40 @@ export function createAppServer(options = {}) {
     options.dataFile ||
     process.env.CUSCOSAFE_DATA_FILE ||
     path.join(__dirname, 'data', 'cuscosafe-state.json');
+  const dbPath = resolveDbPath({
+    dbFile: options.dbFile,
+    dataFile: options.dataFile,
+    baseDir: __dirname
+  });
+  const db = openCuscoSafeDb(dbPath);
   const getNow = typeof options.now === 'function' ? options.now : () => new Date();
 
-  function ensureDataDir() {
-    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-  }
-
   function persistState(store) {
-    ensureDataDir();
-    fs.writeFileSync(dataFile, JSON.stringify(store, null, 2), 'utf-8');
+    persistStateToDb(db, store);
   }
 
   function loadState() {
+    const fromDb = loadStateFromDb(db);
+    if (fromDb) {
+      return fromDb;
+    }
+
+    // Migración automática desde JSON legado si la DB está vacía
     try {
       if (fs.existsSync(dataFile)) {
         const raw = fs.readFileSync(dataFile, 'utf-8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.tours && Array.isArray(parsed.tourists)) {
+          persistStateToDb(db, parsed);
           return parsed;
         }
       }
     } catch (err) {
-      console.warn('No se pudo leer estado persistido, regenerando estado inicial:', err.message);
+      console.warn('No se pudo migrar estado JSON legado, regenerando estado inicial:', err.message);
     }
+
     const initial = buildDefaultState(getNow());
-    persistState(initial);
+    persistStateToDb(db, initial);
     return initial;
   }
 
@@ -524,6 +540,20 @@ export function createAppServer(options = {}) {
         return sendJson(res, 404, { error: 'Recurso no encontrado.' });
       }
       return sendJson(res, 200, payload);
+    }
+
+    if (method === 'GET' && pathname === '/api/metrics') {
+      const role = urlObj.searchParams.get('role') || 'technician';
+      if (!['tourist', 'technician', 'reservas'].includes(role)) {
+        return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
+      }
+      const hasTourId = urlObj.searchParams.has('tourId') && urlObj.searchParams.get('tourId') !== '';
+      const tourId = hasTourId ? urlObj.searchParams.get('tourId') : 'grupo-a';
+      if (!getTour(store, tourId)) {
+        return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      }
+      const metrics = getMetricsFromDb(db, { tourId, role });
+      return sendJson(res, 200, metrics);
     }
 
     if (method === 'POST' && pathname === '/api/tourist/consent') {
@@ -905,7 +935,7 @@ export function createAppServer(options = {}) {
     });
   }
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       const urlObj = new URL(req.url, 'http://127.0.0.1');
       if (urlObj.pathname === '/cuscosafe') {
@@ -928,6 +958,16 @@ export function createAppServer(options = {}) {
       sendJson(res, status, { error: err.message || 'Error interno del servidor' });
     }
   });
+
+  server.on('close', () => {
+    try {
+      db.close();
+    } catch {
+      // ignore close errors
+    }
+  });
+
+  return server;
 }
 
 const isEntrypoint =

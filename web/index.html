@@ -377,6 +377,31 @@
         </div>
       </article>
     </section>
+    <section id="metrics-panel" class="card metrics-panel" hidden>
+      <div class="section-head">
+        <h2>Métricas operativas</h2>
+        <span class="badge badge-neutral" id="metrics-tour-badge">SQLite</span>
+      </div>
+      <div class="metrics-grid">
+        <div class="metric-item">
+          <span class="metric-label">Ubicaciones registradas</span>
+          <strong class="metric-value" id="metric-locations">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Alertas SOS (total)</span>
+          <strong class="metric-value" id="metric-sos-total">0</strong>
+          <small class="metric-sub" id="metric-sos-breakdown">Pend: 0 | Rec: 0 | Aten: 0</small>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Tiempo promedio SOS</span>
+          <strong class="metric-value" id="metric-sos-avg">--</strong>
+        </div>
+      </div>
+      <div class="metrics-history">
+        <h3>Últimos eventos</h3>
+        <ul id="metrics-events-list" class="events-list"></ul>
+      </div>
+    </section>
   </main>
 
   <!-- Modal Confirmación SOS (Evitar toques accidentales) -->

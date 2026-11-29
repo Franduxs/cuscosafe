@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/tour_coordinates.dart';
 import '../../../../core/network/cuscosafe_api_client.dart';
+import '../../../../core/widgets/oracle_sync_banner.dart';
 import '../../../monitoring/data/datasources/operator_remote_datasource.dart';
 import '../../../monitoring/domain/entities/tourist_live_status.dart';
 
@@ -64,6 +65,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
   DateTime? _tourStartedAt;
   DateTime? _tourFinishedAt;
   bool _usingLocalFallback = false;
+  Map<String, dynamic>? _oracleMetrics;
 
   List<TourSummaryOption> _availableTours = const <TourSummaryOption>[
     TourSummaryOption(
@@ -222,6 +224,11 @@ class _ReservasScreenState extends State<ReservasScreen> {
 
     setState(() {
       _usingLocalFallback = false;
+      _apiClient
+          .fetchMetrics(role: 'reservas', tourId: _selectedTourId)
+          .then((m) {
+        if (mounted) setState(() => _oracleMetrics = m);
+      }).catchError((_) {});
       if (rawTours.isNotEmpty) {
         _availableTours = rawTours
             .whereType<Map>()
@@ -477,6 +484,13 @@ class _ReservasScreenState extends State<ReservasScreen> {
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
+          OracleSyncBanner(
+            isOnline: !_usingLocalFallback,
+            isSyncing: _isLoading,
+            metrics: _oracleMetrics,
+            onSyncPressed: _loadReservasState,
+          ),
+          const SizedBox(height: 10),
           _buildTourControlCard(isTourFinished),
           const SizedBox(height: 10),
           _buildIncidentsCard(),

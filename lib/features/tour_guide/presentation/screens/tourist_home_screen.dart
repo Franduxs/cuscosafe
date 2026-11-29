@@ -9,6 +9,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/tour_coordinates.dart';
 import '../../../../core/database/database_helper.dart';
 import '../../../../core/network/cuscosafe_api_client.dart';
+import '../../../../core/widgets/oracle_sync_banner.dart';
 import '../../../emergency/data/models/sos_alert_model.dart';
 import '../../../emergency/presentation/widgets/sos_one_touch_button.dart';
 import '../../../tracking/data/datasources/sync_dispatcher.dart';
@@ -558,6 +559,16 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
         children: [
+          OracleSyncBanner(
+            isOnline: syncDispatcher.isOnline || _serverOnline,
+            isSyncing: syncDispatcher.isSyncing,
+            pendingCount: syncDispatcher.pendingLocationsCount,
+            onSyncPressed: () async {
+              await syncDispatcher.syncPendingData();
+              await _loadTouristState();
+            },
+          ),
+          const SizedBox(height: 6),
           _buildTouristSelectorCard(isTourFinished),
           const SizedBox(height: 6),
           _buildAnomalyBanner(trackingService.lastAnomaly),

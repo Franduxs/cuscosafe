@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/tour_coordinates.dart';
 import '../../../../core/network/cuscosafe_api_client.dart';
+import '../../../../core/widgets/oracle_sync_banner.dart';
 import '../../data/datasources/operator_remote_datasource.dart';
 import '../../domain/entities/tourist_live_status.dart';
 
@@ -39,6 +40,7 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
   String _tourStatus = 'activo';
   String _currentPointName = 'Sacsayhuamán';
   bool _usingLocalFallback = false;
+  Map<String, dynamic>? _oracleMetrics;
   bool _isLoading = false;
 
   List<TourSummaryOption> _availableTours = const <TourSummaryOption>[
@@ -167,9 +169,19 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
     try {
       final TechnicianRemoteState state =
           await _datasource.fetchTechnicianState(_selectedTourId);
+      Map<String, dynamic>? metrics;
+      try {
+        metrics = await _apiClient.fetchMetrics(
+          role: 'tecnico',
+          tourId: _selectedTourId,
+        );
+      } catch (_) {
+        metrics = null;
+      }
       if (!mounted) return;
       setState(() {
         _usingLocalFallback = false;
+        _oracleMetrics = metrics;
         _technicianName = state.technicianName;
         _guideName = state.guideName;
         _tourStatus = state.tourStatus;
@@ -353,6 +365,13 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
         children: [
+          OracleSyncBanner(
+            isOnline: !_usingLocalFallback,
+            isSyncing: _isLoading,
+            metrics: _oracleMetrics,
+            onSyncPressed: _loadRemoteState,
+          ),
+          const SizedBox(height: 6),
           _buildGroupSelectorCard(isTourFinished),
           const SizedBox(height: 6),
           _buildMetricsHUD(
