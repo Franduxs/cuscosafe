@@ -2,6 +2,8 @@
 
 Documentación técnica del sistema **CuscoSafe** (monitoreo turístico, alertas SOS, gestión de horarios de complejos arqueológicos y acceso excepcional).
 
+> Ver también: [Diagramas y Procesos (Mermaid)](./DIAGRAMAS_Y_PROCESOS.md)
+
 ---
 
 ## 1. Arquitectura General
