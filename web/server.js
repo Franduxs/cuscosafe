@@ -8,7 +8,10 @@ import {
   openCuscoSafeDb,
   loadStateFromDb,
   persistStateToDb,
-  getMetricsFromDb
+  getMetricsFromDb,
+  createOperatorSession,
+  getOperatorSession,
+  deleteOperatorSession
 } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -16,6 +19,17 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3060);
 const STALE_LOCATION_SECONDS = 120;
+const TECH_USER = process.env.CUSCOSAFE_TECH_USER || 'tecnico';
+const TECH_PASS = process.env.CUSCOSAFE_TECH_PASS || 'CuscoTech2026!';
+const RESERVAS_USER = process.env.CUSCOSAFE_RESERVAS_USER || 'reservas';
+const RESERVAS_PASS = process.env.CUSCOSAFE_RESERVAS_PASS || 'CuscoRes2026!';
+
+function extractBearerToken(req) {
+  const raw = req.headers.authorization || req.headers.Authorization || '';
+  if (typeof raw !== 'string') return null;
+  const match = raw.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=UTF-8',
@@ -520,14 +534,69 @@ export function createAppServer(options = {}) {
 
   let store = loadState();
 
+  function requireOperatorAuth(req, res, allowedRoles) {
+    const token = extractBearerToken(req);
+    if (!token) {
+      sendJson(res, 401, { error: 'Autenticación requerida.' });
+      return null;
+    }
+    const session = getOperatorSession(db, token, getNow().toISOString());
+    if (!session) {
+      sendJson(res, 401, { error: 'Sesión inválida o expirada.' });
+      return null;
+    }
+    if (Array.isArray(allowedRoles) && !allowedRoles.includes(session.role)) {
+      sendJson(res, 403, { error: 'Permisos insuficientes para este rol.' });
+      return null;
+    }
+    return session;
+  }
+
   async function handleApi(req, res, urlObj) {
     const pathname = urlObj.pathname;
     const method = req.method || 'GET';
+
+    if (method === 'POST' && pathname === '/api/auth/login') {
+      const body = await parseJsonBody(req);
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+      let role = null;
+      if (username === TECH_USER && password === TECH_PASS) {
+        role = 'technician';
+      } else if (username === RESERVAS_USER && password === RESERVAS_PASS) {
+        role = 'reservas';
+      }
+      if (!role) {
+        return sendJson(res, 401, { error: 'Usuario o contraseña incorrectos.' });
+      }
+      const token = crypto.randomBytes(24).toString('hex');
+      const now = getNow();
+      const createdAt = now.toISOString();
+      const expiresAt = new Date(now.getTime() + 12 * 60 * 60 * 1000).toISOString();
+      createOperatorSession(db, { token, username, role, createdAt, expiresAt });
+      return sendJson(res, 200, { ok: true, token, role, username });
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/logout') {
+      const token = extractBearerToken(req);
+      if (token) deleteOperatorSession(db, token);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'GET' && pathname === '/api/auth/me') {
+      const session = requireOperatorAuth(req, res, null);
+      if (!session) return;
+      return sendJson(res, 200, { ok: true, username: session.username, role: session.role });
+    }
 
     if (method === 'GET' && pathname === '/api/state') {
       const role = urlObj.searchParams.get('role') || 'tourist';
       if (!['tourist', 'technician', 'reservas'].includes(role)) {
         return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
+      }
+      if (role === 'technician' || role === 'reservas') {
+        const session = requireOperatorAuth(req, res, [role]);
+        if (!session) return;
       }
       const hasTourId = urlObj.searchParams.has('tourId') && urlObj.searchParams.get('tourId') !== '';
       const tourId = hasTourId ? urlObj.searchParams.get('tourId') : 'grupo-a';
@@ -546,6 +615,10 @@ export function createAppServer(options = {}) {
       const role = urlObj.searchParams.get('role') || 'technician';
       if (!['tourist', 'technician', 'reservas'].includes(role)) {
         return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
+      }
+      if (role === 'technician' || role === 'reservas') {
+        const session = requireOperatorAuth(req, res, [role]);
+        if (!session) return;
       }
       const hasTourId = urlObj.searchParams.has('tourId') && urlObj.searchParams.get('tourId') !== '';
       const tourId = hasTourId ? urlObj.searchParams.get('tourId') : 'grupo-a';
@@ -691,6 +764,8 @@ export function createAppServer(options = {}) {
 
     const sosAttendMatch = pathname.match(/^\/api\/sos\/([^/]+)\/attend$/);
     if (method === 'POST' && sosAttendMatch) {
+      const session = requireOperatorAuth(req, res, ['technician']);
+      if (!session) return;
       const alertId = decodeURIComponent(sosAttendMatch[1]);
       const alert = store.sosAlerts.find((a) => a.id === alertId);
       if (!alert) return sendJson(res, 404, { error: 'Alerta SOS no encontrada.' });
@@ -707,6 +782,8 @@ export function createAppServer(options = {}) {
     }
 
     if (method === 'POST' && pathname === '/api/incidents') {
+      const session = requireOperatorAuth(req, res, ['technician']);
+      if (!session) return;
       const body = await parseJsonBody(req);
       const tour = getTour(store, body.tourId);
       if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
@@ -773,6 +850,8 @@ export function createAppServer(options = {}) {
     }
 
     if (method === 'POST' && pathname === '/api/reservas/schedule') {
+      const session = requireOperatorAuth(req, res, ['reservas']);
+      if (!session) return;
       const body = await parseJsonBody(req);
       const tour = getTour(store, body.tourId);
       if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
@@ -810,6 +889,8 @@ export function createAppServer(options = {}) {
     }
 
     if (method === 'POST' && pathname === '/api/reservas/exceptional-access') {
+      const session = requireOperatorAuth(req, res, ['reservas']);
+      if (!session) return;
       const body = await parseJsonBody(req);
       const tour = getTour(store, body.tourId);
       if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });

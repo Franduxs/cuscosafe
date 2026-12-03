@@ -69,6 +69,41 @@ void main() {
       expect(lastPath, '/cuscosafe/api/sos');
       expect(lastBody?['message'], 'Ayuda en Sacsayhuamán');
     });
+
+    test('loginOperator y logoutOperator llaman a /auth/login y /auth/logout',
+        () async {
+      String? lastMethod;
+      String? lastPath;
+      Map<String, dynamic>? lastBody;
+
+      final client = CuscosafeApiClient(
+        handler: (String method, Uri uri, Map<String, dynamic>? body) async {
+          lastMethod = method;
+          lastPath = uri.path;
+          lastBody = body;
+          if (uri.path.endsWith('/auth/login')) {
+            return <String, dynamic>{
+              'ok': true,
+              'token': 'tok-test-123',
+              'role': 'technician',
+            };
+          }
+          return <String, dynamic>{'ok': true};
+        },
+      );
+
+      final loginRes = await client.loginOperator('tecnico1', 'clave123');
+      expect(lastMethod, 'POST');
+      expect(lastPath, '/cuscosafe/api/auth/login');
+      expect(lastBody?['username'], 'tecnico1');
+      expect(loginRes['token'], 'tok-test-123');
+      expect(loginRes['role'], 'technician');
+
+      final logoutRes = await client.logoutOperator('tok-test-123');
+      expect(lastMethod, 'POST');
+      expect(lastPath, '/cuscosafe/api/auth/logout');
+      expect(logoutRes['ok'], isTrue);
+    });
   });
 
   group('OracleSyncBanner UI', () {

@@ -127,12 +127,62 @@ function showBanner(msg) {
   }, 5000);
 }
 
+const OPERATOR_AUTH_KEY = 'cuscosafe_operator_auth';
+
+function getOperatorAuth() {
+  try {
+    const raw = localStorage.getItem(OPERATOR_AUTH_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setOperatorAuth(auth) {
+  try {
+    localStorage.setItem(OPERATOR_AUTH_KEY, JSON.stringify(auth));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearOperatorAuth() {
+  try {
+    localStorage.removeItem(OPERATOR_AUTH_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function applyOperatorAuthUI() {
+  const auth = getOperatorAuth();
+  const techBtn = document.querySelector('.nav-btn[data-role="technician"]');
+  const resBtn = document.querySelector('.nav-btn[data-role="reservas"]');
+  const loginOpenBtn = document.getElementById('btn-operator-login-open');
+  const logoutBtn = document.getElementById('btn-operator-logout');
+
+  if (techBtn) techBtn.classList.add('hidden');
+  if (resBtn) resBtn.classList.add('hidden');
+
+  if (auth && auth.token && (auth.role === 'technician' || auth.role === 'reservas')) {
+    const activeBtn = auth.role === 'technician' ? techBtn : resBtn;
+    if (activeBtn) activeBtn.classList.remove('hidden');
+    if (loginOpenBtn) loginOpenBtn.classList.add('hidden');
+    if (logoutBtn) logoutBtn.classList.remove('hidden');
+  } else {
+    if (loginOpenBtn) loginOpenBtn.classList.remove('hidden');
+    if (logoutBtn) logoutBtn.classList.add('hidden');
+  }
+}
+
 async function apiRequest(path, options = {}) {
   if (!isEffectivelyOnline()) {
     throw new Error('SIN_CONEXION');
   }
+  const auth = getOperatorAuth();
+  const authHeaders = auth && auth.token ? { Authorization: `Bearer ${auth.token}` } : {};
   const resp = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...authHeaders, ...(options.headers || {}) },
     ...options
   });
   const data = await resp.json().catch(() => ({}));
@@ -1465,8 +1515,88 @@ function startTickers() {
   }, 8000);
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+function bindOperatorAuthEvents() {
+  const loginOpenBtn = document.getElementById('btn-operator-login-open');
+  const logoutBtn = document.getElementById('btn-operator-logout');
+  const modal = document.getElementById('operator-login-modal');
+  const cancelBtn = document.getElementById('btn-operator-login-cancel');
+  const form = document.getElementById('operator-login-form');
+  const errorEl = document.getElementById('operator-login-error');
+  const userInput = document.getElementById('operator-username');
+  const passInput = document.getElementById('operator-password');
+
+  if (loginOpenBtn && modal) {
+    loginOpenBtn.addEventListener('click', () => {
+      if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.classList.add('hidden');
+      }
+      modal.classList.remove('modal-hidden');
+      if (userInput) userInput.focus();
+    });
+  }
+
+  if (cancelBtn && modal) {
+    cancelBtn.addEventListener('click', () => {
+      modal.classList.add('modal-hidden');
+    });
+  }
+
+  if (form && modal) {
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.classList.add('hidden');
+      }
+      const username = userInput ? userInput.value.trim() : '';
+      const password = passInput ? passInput.value : '';
+      try {
+        const data = await apiRequest('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password })
+        });
+        setOperatorAuth({ token: data.token, role: data.role, username: data.username });
+        if (passInput) passInput.value = '';
+        modal.classList.add('modal-hidden');
+        applyOperatorAuthUI();
+        switchRole(data.role);
+      } catch (err) {
+        if (errorEl) {
+          errorEl.textContent = err.message || 'Credenciales inválidas.';
+          errorEl.classList.remove('hidden');
+        }
+      }
+    });
+  }
+
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      try {
+        await apiRequest('/auth/logout', { method: 'POST' });
+      } catch {
+        // ignore network errors on logout
+      }
+      clearOperatorAuth();
+      applyOperatorAuthUI();
+      switchRole('tourist');
+    });
+  }
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
   bindEvents();
+  bindOperatorAuthEvents();
+  applyOperatorAuthUI();
+  const auth = getOperatorAuth();
+  if (auth && auth.token) {
+    try {
+      await apiRequest('/auth/me');
+    } catch {
+      clearOperatorAuth();
+      applyOperatorAuthUI();
+    }
+  }
   updateReservasTimeModeUI();
   updateNetworkUI();
   refreshState(true);

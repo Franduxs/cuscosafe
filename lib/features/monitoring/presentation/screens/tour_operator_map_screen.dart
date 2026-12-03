@@ -13,6 +13,8 @@ class TourOperatorMapScreen extends StatefulWidget {
   final bool showMapTiles;
   final OperatorRemoteDatasource? remoteDatasource;
   final CuscosafeApiClient? apiClient;
+  final String? authToken;
+  final VoidCallback? onLogoutTap;
 
   const TourOperatorMapScreen({
     super.key,
@@ -20,6 +22,8 @@ class TourOperatorMapScreen extends StatefulWidget {
     this.showMapTiles = true,
     this.remoteDatasource,
     this.apiClient,
+    this.authToken,
+    this.onLogoutTap,
   });
 
   @override
@@ -171,9 +175,12 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           await _datasource.fetchTechnicianState(_selectedTourId);
       Map<String, dynamic>? metrics;
       try {
-        metrics = await CuscoSafeApiClient().fetchMetrics(
+        final CuscosafeApiClient metricsClient =
+            widget.apiClient ?? CuscosafeApiClient(authToken: widget.authToken);
+        metrics = await metricsClient.fetchMetrics(
           role: 'tecnico',
           tourId: _selectedTourId,
+          authToken: widget.authToken,
         );
       } catch (_) {
         metrics = null;
@@ -348,6 +355,15 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           ],
         ),
         actions: [
+          if (widget.onLogoutTap != null)
+            TextButton.icon(
+              onPressed: widget.onLogoutTap,
+              icon: const Icon(Icons.logout, color: Colors.white, size: 18),
+              label: const Text(
+                'Cerrar sesión',
+                style: TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.sync_outlined, color: Colors.white),
             tooltip: 'Actualizar desde servidor',

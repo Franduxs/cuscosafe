@@ -95,6 +95,14 @@ export function openCuscoSafeDb(dbPath) {
       created_at TEXT NOT NULL,
       extra_json TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS operator_sessions (
+      token TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      role TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
   `);
 
   return db;
@@ -432,4 +440,35 @@ export function getMetricsFromDb(db, { tourId, role }) {
     recentEvents: recentSos,
     recentExceptionalLogs: recentLogs
   };
+}
+
+export function createOperatorSession(db, { token, username, role, createdAt, expiresAt }) {
+  if (!db) return;
+  db.prepare(
+    'INSERT INTO operator_sessions (token, username, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(token, username, role, createdAt, expiresAt);
+}
+
+export function getOperatorSession(db, token, nowIso) {
+  if (!db || !token) return null;
+  const row = db
+    .prepare('SELECT token, username, role, created_at, expires_at FROM operator_sessions WHERE token = ?')
+    .get(token);
+  if (!row) return null;
+  if (nowIso && row.expires_at <= nowIso) {
+    db.prepare('DELETE FROM operator_sessions WHERE token = ?').run(token);
+    return null;
+  }
+  return {
+    token: row.token,
+    username: row.username,
+    role: row.role,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at
+  };
+}
+
+export function deleteOperatorSession(db, token) {
+  if (!db || !token) return;
+  db.prepare('DELETE FROM operator_sessions WHERE token = ?').run(token);
 }

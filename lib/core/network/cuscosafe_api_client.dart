@@ -34,11 +34,13 @@ class CuscosafeApiClient {
   final String baseUrl;
   final HttpJsonHandler? _handler;
   final Duration timeout;
+  String? authToken;
 
   CuscosafeApiClient({
     String baseUrl = defaultBaseUrl,
     HttpJsonHandler? handler,
     this.timeout = const Duration(seconds: 8),
+    this.authToken,
   })  : baseUrl = baseUrl.endsWith('/')
             ? baseUrl.substring(0, baseUrl.length - 1)
             : baseUrl,
@@ -58,6 +60,7 @@ class CuscosafeApiClient {
     String path, {
     Map<String, String>? queryParameters,
     Map<String, dynamic>? body,
+    String? authTokenOverride,
   }) async {
     final Uri uri = _buildUri(path, queryParameters);
 
@@ -72,6 +75,13 @@ class CuscosafeApiClient {
           .openUrl(method, uri)
           .timeout(timeout);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final String? effectiveToken = authTokenOverride ?? authToken;
+      if (effectiveToken != null && effectiveToken.isNotEmpty) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $effectiveToken',
+        );
+      }
 
       if (body != null) {
         final List<int> encoded = utf8.encode(jsonEncode(body));
@@ -121,10 +131,36 @@ class CuscosafeApiClient {
     return _request('GET', '/state', queryParameters: query);
   }
 
+  /// POST /auth/login
+  Future<Map<String, dynamic>> loginOperator(
+    String username,
+    String password,
+  ) {
+    return _request(
+      'POST',
+      '/auth/login',
+      body: <String, dynamic>{
+        'username': username,
+        'password': password,
+      },
+    );
+  }
+
+  /// POST /auth/logout
+  Future<Map<String, dynamic>> logoutOperator(String token) {
+    return _request(
+      'POST',
+      '/auth/logout',
+      authTokenOverride: token,
+      body: <String, dynamic>{},
+    );
+  }
+
   /// GET /metrics?role=...&tourId=...
   Future<Map<String, dynamic>> fetchMetrics({
     String? role,
     String? tourId,
+    String? authToken,
   }) {
     final Map<String, String> query = <String, String>{};
     if (role != null && role.isNotEmpty) {
@@ -133,7 +169,12 @@ class CuscosafeApiClient {
     if (tourId != null && tourId.isNotEmpty) {
       query['tourId'] = tourId;
     }
-    return _request('GET', '/metrics', queryParameters: query);
+    return _request(
+      'GET',
+      '/metrics',
+      queryParameters: query,
+      authTokenOverride: authToken,
+    );
   }
 
   /// POST /tourist/consent

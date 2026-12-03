@@ -37,27 +37,148 @@ class CuscoSafeApp extends StatefulWidget {
 }
 
 class _CuscoSafeAppState extends State<CuscoSafeApp> {
-  int _currentRoleIndex = 0;
+  String? _authenticatedRole;
+  String? _authToken;
+
+  Future<void> _openOperatorLoginDialog(
+    BuildContext dialogContext,
+    CuscosafeApiClient apiClient,
+  ) async {
+    final TextEditingController usernameController = TextEditingController();
+    final TextEditingController passwordController = TextEditingController();
+    String? errorMessage;
+    bool isSubmitting = false;
+
+    await showDialog<void>(
+      context: dialogContext,
+      builder: (BuildContext ctx) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setDialogState) {
+            return AlertDialog(
+              title: const Text('Acceso de Operador'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: usernameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Usuario',
+                      border: OutlineInputBorder(),
+                    ),
+                    enabled: !isSubmitting,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Contraseña',
+                      border: OutlineInputBorder(),
+                    ),
+                    enabled: !isSubmitting,
+                  ),
+                  if (errorMessage != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      errorMessage!,
+                      style: const TextStyle(
+                        color: AppColors.statusAlert,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final String username = usernameController.text.trim();
+                          final String password = passwordController.text;
+                          if (username.isEmpty || password.isEmpty) {
+                            setDialogState(() {
+                              errorMessage = 'Ingresa usuario y contraseña.';
+                            });
+                            return;
+                          }
+                          setDialogState(() {
+                            isSubmitting = true;
+                            errorMessage = null;
+                          });
+                          try {
+                            final Map<String, dynamic> response =
+                                await apiClient.loginOperator(username, password);
+                            final String? token = response['token']?.toString();
+                            final String rawRole =
+                                (response['role']?.toString() ?? '').toLowerCase();
+                            final String? normalizedRole =
+                                (rawRole == 'technician' || rawRole == 'tecnico')
+                                    ? 'technician'
+                                    : (rawRole == 'reservas' ? 'reservas' : null);
+                            if (token == null ||
+                                token.isEmpty ||
+                                normalizedRole == null) {
+                              setDialogState(() {
+                                isSubmitting = false;
+                                errorMessage = 'Respuesta de autenticación inválida.';
+                              });
+                              return;
+                            }
+                            apiClient.authToken = token;
+                            if (!mounted) return;
+                            setState(() {
+                              _authToken = token;
+                              _authenticatedRole = normalizedRole;
+                            });
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                          } catch (e) {
+                            setDialogState(() {
+                              isSubmitting = false;
+                              errorMessage = e.toString();
+                            });
+                          }
+                        },
+                  child: Text(isSubmitting ? 'Ingresando...' : 'Ingresar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    usernameController.dispose();
+    passwordController.dispose();
+  }
+
+  Future<void> _logoutOperator(CuscosafeApiClient apiClient) async {
+    final String? token = _authToken;
+    if (token != null && token.isNotEmpty) {
+      try {
+        await apiClient.logoutOperator(token);
+      } catch (_) {
+        // Ignorar error de red al cerrar sesión localmente.
+      }
+    }
+    apiClient.authToken = null;
+    if (!mounted) return;
+    setState(() {
+      _authToken = null;
+      _authenticatedRole = null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final CuscosafeApiClient effectiveApiClient =
         widget.apiClient ?? widget.syncDispatcher?.apiClient ?? CuscosafeApiClient();
-
-    final List<Widget> views = <Widget>[
-      TouristHomeScreen(
-        showMapTiles: widget.showMapTiles,
-        apiClient: effectiveApiClient,
-      ),
-      TourOperatorMapScreen(
-        showMapTiles: widget.showMapTiles,
-        apiClient: effectiveApiClient,
-      ),
-      ReservasScreen(
-        showMapTiles: widget.showMapTiles,
-        apiClient: effectiveApiClient,
-      ),
-    ];
 
     return MultiProvider(
       providers: [
@@ -113,80 +234,31 @@ class _CuscoSafeAppState extends State<CuscoSafeApp> {
             type: BottomNavigationBarType.fixed,
           ),
         ),
-        home: Scaffold(
-          body: IndexedStack(
-            index: _currentRoleIndex,
-            children: views,
-          ),
-          bottomNavigationBar: Container(
-            decoration: const BoxDecoration(
-              color: AppColors.cardWhite,
-              border: Border(
-                top: BorderSide(color: AppColors.borderLight, width: 1),
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: const BoxDecoration(
-                    color: AppColors.surfaceLight,
-                    border: Border(
-                      bottom: BorderSide(color: AppColors.borderLight, width: 1),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: _currentRoleIndex == 0
-                              ? AppColors.statusSafe
-                              : AppColors.corporateSlate,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _currentRoleIndex == 0
-                            ? 'Vista Cliente · Turista'
-                            : 'Panel de Administración · ${_currentRoleIndex == 1 ? 'Técnico' : 'Reservas'}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                BottomNavigationBar(
-                  currentIndex: _currentRoleIndex,
-                  onTap: (index) => setState(() => _currentRoleIndex = index),
-                  items: const <BottomNavigationBarItem>[
-                    BottomNavigationBarItem(
-                      icon: Icon(Icons.person_pin_circle_outlined),
-                      activeIcon: Icon(Icons.person_pin_circle),
-                      label: 'Turista',
-                    ),
-                    BottomNavigationBarItem(
-                      icon: Icon(Icons.admin_panel_settings_outlined),
-                      activeIcon: Icon(Icons.admin_panel_settings),
-                      label: 'Admin · Técnico',
-                    ),
-                    BottomNavigationBarItem(
-                      icon: Icon(Icons.event_note_outlined),
-                      activeIcon: Icon(Icons.event_note),
-                      label: 'Admin · Reservas',
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+        home: Builder(
+          builder: (BuildContext homeContext) {
+            if (_authenticatedRole == 'technician') {
+              return TourOperatorMapScreen(
+                showMapTiles: widget.showMapTiles,
+                apiClient: effectiveApiClient,
+                authToken: _authToken,
+                onLogoutTap: () => _logoutOperator(effectiveApiClient),
+              );
+            }
+            if (_authenticatedRole == 'reservas') {
+              return ReservasScreen(
+                showMapTiles: widget.showMapTiles,
+                apiClient: effectiveApiClient,
+                authToken: _authToken,
+                onLogoutTap: () => _logoutOperator(effectiveApiClient),
+              );
+            }
+            return TouristHomeScreen(
+              showMapTiles: widget.showMapTiles,
+              apiClient: effectiveApiClient,
+              onOperatorLoginTap: () =>
+                  _openOperatorLoginDialog(homeContext, effectiveApiClient),
+            );
+          },
         ),
       ),
     );

@@ -40,11 +40,15 @@ class ComplexScheduleRecord {
 class ReservasScreen extends StatefulWidget {
   final CuscosafeApiClient? apiClient;
   final bool showMapTiles;
+  final String? authToken;
+  final VoidCallback? onLogoutTap;
 
   const ReservasScreen({
     super.key,
     this.apiClient,
     this.showMapTiles = true,
+    this.authToken,
+    this.onLogoutTap,
   });
 
   @override
@@ -225,7 +229,11 @@ class _ReservasScreenState extends State<ReservasScreen> {
     setState(() {
       _usingLocalFallback = false;
       _apiClient
-          .fetchMetrics(role: 'reservas', tourId: _selectedTourId)
+          .fetchMetrics(
+            role: 'reservas',
+            tourId: _selectedTourId,
+            authToken: widget.authToken,
+          )
           .then((m) {
         if (mounted) setState(() => _oracleMetrics = m);
       }).catchError((_) {});
@@ -474,6 +482,15 @@ class _ReservasScreenState extends State<ReservasScreen> {
           ],
         ),
         actions: [
+          if (widget.onLogoutTap != null)
+            TextButton.icon(
+              onPressed: widget.onLogoutTap,
+              icon: const Icon(Icons.logout, color: Colors.white, size: 18),
+              label: const Text(
+                'Cerrar sesión',
+                style: TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.sync_outlined, color: Colors.white),
             tooltip: 'Sincronizar estado',

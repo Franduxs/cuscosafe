@@ -120,6 +120,18 @@ def assert_no_leaflet_office_overlap(page, map_selector: str):
     assert not overlap["hits"], f"Solapamiento del pin YUYARIY sobre complejos: {overlap['hits']}"
 
 
+def login_operator(page, username: str, password: str):
+    logout_btn = page.locator("#btn-operator-logout")
+    if logout_btn.is_visible():
+        logout_btn.click()
+    page.locator("#btn-operator-login-open").click()
+    page.wait_for_selector("#operator-login-modal:not(.modal-hidden)")
+    page.locator("#operator-username").fill(username)
+    page.locator("#operator-password").fill(password)
+    page.locator("#btn-operator-login-submit").click()
+    page.wait_for_selector("#operator-login-modal.modal-hidden", state="attached")
+
+
 def run_android_flow(p, base_url: str, console_errors: list, page_errors: list):
     browser = p.chromium.launch(headless=True)
     context = browser.new_context(
@@ -148,6 +160,9 @@ def run_android_flow(p, base_url: str, console_errors: list, page_errors: list):
     )
 
     page.goto(base_url, wait_until="domcontentloaded")
+    # 1. Turista: vista inicial limpia (sin paneles admin visibles)
+    assert not page.locator("button.nav-btn[data-role='technician']").is_visible(), "Técnico no debe ser visible para Turista"
+    assert not page.locator("button.nav-btn[data-role='reservas']").is_visible(), "Reservas no debe ser visible para Turista"
     page.wait_for_selector("#t-tourist-select option[value='T-A1']", state="attached")
 
     # 1. Turista inicial + diseño limpio Android + banner PWA discreto
@@ -217,7 +232,9 @@ def run_android_flow(p, base_url: str, console_errors: list, page_errors: list):
     page.wait_for_function("document.getElementById('t-buffer-count').textContent.includes('0 puntos')")
     page.wait_for_function("document.getElementById('sos-step-received').classList.contains('is-received')")
 
-    # 3. Técnico: mapa sin solapamiento, preservación de selector, XSS y atención SOS
+    # 3. Técnico: login operador + mapa sin solapamiento, preservación de selector, XSS y atención SOS
+    login_operator(page, "tecnico", "CuscoTech2026!")
+    login_operator(page, "tecnico", "CuscoTech2026!")
     page.locator("button.nav-btn[data-role='technician']").click()
     page.wait_for_selector("#view-technician.view-active")
     page.wait_for_selector("#technician-map .cusco-office-pin")
@@ -252,6 +269,7 @@ def run_android_flow(p, base_url: str, console_errors: list, page_errors: list):
     assert "Mateo Paredes" not in page.locator("#tech-tourists-list").inner_text()
 
     # 4. Reservas: validación negativa sin motivo, tabla 8 puntos, acceso excepcional y cierre
+    login_operator(page, "reservas", "CuscoRes2026!")
     page.locator("button.nav-btn[data-role='reservas']").click()
     page.wait_for_selector("#view-reservas.view-active")
     assert_clean_design(page, "android-reservas")
@@ -317,9 +335,13 @@ def run_desktop_check(p, base_url: str, console_errors: list, page_errors: list)
     )
 
     page.goto(base_url, wait_until="domcontentloaded")
+    # 1. Turista: vista inicial limpia (sin paneles admin visibles)
+    assert not page.locator("button.nav-btn[data-role='technician']").is_visible(), "Técnico no debe ser visible para Turista"
+    assert not page.locator("button.nav-btn[data-role='reservas']").is_visible(), "Reservas no debe ser visible para Turista"
     page.wait_for_selector("#t-tourist-select option[value='T-A1']", state="attached")
     assert_clean_design(page, "desktop-turista")
 
+    login_operator(page, "tecnico", "CuscoTech2026!")
     page.locator("button.nav-btn[data-role='technician']").click()
     page.wait_for_selector("#view-technician.view-active")
     page.wait_for_selector("#technician-map .cusco-office-pin")
@@ -327,6 +349,7 @@ def run_desktop_check(p, base_url: str, console_errors: list, page_errors: list)
     assert_no_leaflet_office_overlap(page, "#technician-map")
     page.screenshot(path=str(SCREENSHOT_DIR / "desktop-tecnico.png"), full_page=False)
 
+    login_operator(page, "reservas", "CuscoRes2026!")
     page.locator("button.nav-btn[data-role='reservas']").click()
     page.wait_for_selector("#view-reservas.view-active")
     assert_clean_design(page, "desktop-reservas")

@@ -30,11 +30,27 @@ async function requestJson(url, options = {}) {
   return { status: resp.status, body };
 }
 
+async function loginAs(baseUrl, username, password) {
+  const res = await requestJson(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    body: JSON.stringify({ username, password })
+  });
+  assert.equal(res.status, 200);
+  assert.ok(res.body.token);
+  return res.body.token;
+}
+
+function authHeaders(token) {
+  return { Authorization: `Bearer ${token}` };
+}
+
 describe('CuscoSafe REST API y reglas de la tesis', () => {
   let ctx;
 
   beforeEach(async () => {
     ctx = await startTestServer();
+    ctx.techToken = await loginAs(ctx.baseUrl, 'tecnico', 'CuscoTech2026!');
+    ctx.resToken = await loginAs(ctx.baseUrl, 'reservas', 'CuscoRes2026!');
   });
 
   afterEach(async () => {
@@ -43,7 +59,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
 
   it('1. Aislamiento por rol: reservas sin acceso excepcional no recibe coordenadas; technician solo ve su grupo y turistas autorizados', async () => {
     // Verificar también prefijo /cuscosafe/api
-    const resReservas = await requestJson(`${ctx.baseUrl}/cuscosafe/api/state?role=reservas&tourId=grupo-a`);
+    const resReservas = await requestJson(`${ctx.baseUrl}/cuscosafe/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
     assert.equal(resReservas.status, 200);
     assert.equal(resReservas.body.locationsAccessible, false);
     assert.equal(resReservas.body.points.length, 8);
@@ -57,7 +73,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
       assert.equal('lng' in t, false);
     }
 
-    const resTechA = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    const resTechA = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, { headers: authHeaders(ctx.techToken) });
     assert.equal(resTechA.status, 200);
     assert.equal(resTechA.body.tour.id, 'grupo-a');
     assert.ok(resTechA.body.tourists.every((t) => t.tourId === 'grupo-a'));
@@ -95,6 +111,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     // Reservas finaliza el tour (Procedimiento I)
     const finishRes = await requestJson(`${ctx.baseUrl}/api/reservas/schedule`, {
       method: 'POST',
+      headers: authHeaders(ctx.resToken),
       body: JSON.stringify({ tourId: 'grupo-a', action: 'finish' })
     });
     assert.equal(finishRes.status, 200);
@@ -108,7 +125,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(afterFinish.status, 403);
 
     // Técnico tampoco debe recibir ubicaciones en vivo tras cierre del tour
-    const techAfter = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    const techAfter = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, { headers: authHeaders(ctx.techToken) });
     assert.equal(techAfter.status, 200);
     assert.ok(techAfter.body.tourists.every((t) => t.lastLocation === null));
   });
@@ -139,7 +156,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.ok(batchRes.body.lastLocation.ageSeconds > 120);
     assert.equal(batchRes.body.lastLocation.isStale, true);
 
-    const techState = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    const techState = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, { headers: authHeaders(ctx.techToken) });
     const tA1 = techState.body.tourists.find((t) => t.id === 'T-A1');
     assert.equal(tA1.lastLocation.capturedAt, fourMinAgo);
     assert.equal(tA1.lastLocation.isStale, true);
@@ -169,6 +186,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     const sosId = sosCreate.body.alert.id;
     const attendRes = await requestJson(`${ctx.baseUrl}/api/sos/${encodeURIComponent(sosId)}/attend`, {
       method: 'POST',
+      headers: authHeaders(ctx.techToken),
       body: JSON.stringify({ technicianName: 'Carlos Quispe' })
     });
     assert.equal(attendRes.status, 200);
@@ -183,6 +201,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     // Reservas registra llegada a Qoricancha
     const schedRes = await requestJson(`${ctx.baseUrl}/api/reservas/schedule`, {
       method: 'POST',
+      headers: authHeaders(ctx.resToken),
       body: JSON.stringify({ tourId: 'grupo-a', action: 'arrival', pointId: 'qoricancha', time: '11:30' })
     });
     assert.equal(schedRes.status, 200);
@@ -192,6 +211,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     // Técnico crea incidencia y escala a Reservas
     const incCreate = await requestJson(`${ctx.baseUrl}/api/incidents`, {
       method: 'POST',
+      headers: authHeaders(ctx.techToken),
       body: JSON.stringify({ tourId: 'grupo-a', touristId: 'T-A3', note: 'No respondió en punto de encuentro' })
     });
     assert.equal(incCreate.status, 201);
@@ -199,14 +219,17 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
 
     await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
       method: 'POST',
+      headers: authHeaders(ctx.techToken),
       body: JSON.stringify({ step: 'contacto_intentado' })
     });
     await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
       method: 'POST',
+      headers: authHeaders(ctx.techToken),
       body: JSON.stringify({ step: 'busqueda_presencial' })
     });
     const escRes = await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
       method: 'POST',
+      headers: authHeaders(ctx.techToken),
       body: JSON.stringify({ step: 'escalada_reservas' })
     });
     assert.equal(escRes.status, 200);
@@ -215,6 +238,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     // Reservas habilita acceso excepcional
     const enableAcc = await requestJson(`${ctx.baseUrl}/api/reservas/exceptional-access`, {
       method: 'POST',
+      headers: authHeaders(ctx.resToken),
       body: JSON.stringify({
         tourId: 'grupo-a',
         action: 'enable',
@@ -226,7 +250,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(enableAcc.body.tour.exceptionalAccess.active, true);
 
     // Ahora Reservas sí recibe coordenadas de turistas autorizados
-    const resWithAccess = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`);
+    const resWithAccess = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
     assert.equal(resWithAccess.status, 200);
     assert.equal(resWithAccess.body.locationsAccessible, true);
     const tA2 = resWithAccess.body.tourists.find((t) => t.id === 'T-A2');
@@ -236,12 +260,13 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     // Finalizar acceso excepcional vuelve a ocultar coordenadas
     const disableAcc = await requestJson(`${ctx.baseUrl}/api/reservas/exceptional-access`, {
       method: 'POST',
+      headers: authHeaders(ctx.resToken),
       body: JSON.stringify({ tourId: 'grupo-a', action: 'disable' })
     });
     assert.equal(disableAcc.status, 200);
     assert.equal(disableAcc.body.tour.exceptionalAccess.active, false);
 
-    const resAfterDisable = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`);
+    const resAfterDisable = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
     assert.equal(resAfterDisable.body.locationsAccessible, false);
     const tA2After = resAfterDisable.body.tourists.find((t) => t.id === 'T-A2');
     assert.equal(tA2After.lastLocation, undefined);
@@ -249,6 +274,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     // Reincorporación
     const reinc = await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
       method: 'POST',
+      headers: authHeaders(ctx.techToken),
       body: JSON.stringify({ step: 'reincorporado' })
     });
     assert.equal(reinc.status, 200);
@@ -285,7 +311,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.ok(manifestJson.icons.some((icon) => icon.purpose === 'maskable'));
 
     // 6.3 availableTours en technician incluye tourName definido (sin undefined)
-    const techRes = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    const techRes = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, { headers: authHeaders(ctx.techToken) });
     assert.equal(techRes.status, 200);
     assert.ok(techRes.body.availableTours.length >= 2);
     for (const item of techRes.body.availableTours) {
@@ -306,7 +332,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     });
     assert.equal(arrayBody.status, 400);
 
-    const protoQuery = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=toString`);
+    const protoQuery = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=toString`, { headers: authHeaders(ctx.techToken) });
     assert.equal(protoQuery.status, 404);
 
     // 6.5 Lote superior a 100 puntos devuelve 400
@@ -354,13 +380,14 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     const sosId = sosRes.body.alert.id;
     const attendRes = await requestJson(`${ctx.baseUrl}/api/sos/${encodeURIComponent(sosId)}/attend`, {
       method: 'POST',
+      headers: authHeaders(ctx.techToken),
       body: JSON.stringify({
         attendedBy: 'Técnico QA'
       })
     });
     assert.equal(attendRes.status, 200);
 
-    const metricsRes = await requestJson(`${ctx.baseUrl}/api/metrics?role=reservas&tourId=grupo-a`);
+    const metricsRes = await requestJson(`${ctx.baseUrl}/api/metrics?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
     assert.equal(metricsRes.status, 200);
     assert.equal(metricsRes.body.tourId, 'grupo-a');
     assert.ok(metricsRes.body.totalLocations >= 2);
@@ -372,5 +399,41 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
       assert.equal(ev.lat, undefined);
       assert.equal(ev.lng, undefined);
     }
+  });
+
+  it('8. Autenticación de operadores: 401 sin token, 403 rol incorrecto, login/me/logout', async () => {
+    const noAuthState = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
+    assert.equal(noAuthState.status, 401);
+
+    const noAuthMetrics = await requestJson(`${ctx.baseUrl}/api/metrics?role=reservas&tourId=grupo-a`);
+    assert.equal(noAuthMetrics.status, 401);
+
+    const wrongRole = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, {
+      headers: authHeaders(ctx.resToken)
+    });
+    assert.equal(wrongRole.status, 403);
+
+    const badLogin = await requestJson(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify({ username: 'tecnico', password: 'wrong' })
+    });
+    assert.equal(badLogin.status, 401);
+
+    const meRes = await requestJson(`${ctx.baseUrl}/api/auth/me`, {
+      headers: authHeaders(ctx.techToken)
+    });
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.body.role, 'technician');
+
+    const logoutRes = await requestJson(`${ctx.baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: authHeaders(ctx.techToken)
+    });
+    assert.equal(logoutRes.status, 200);
+
+    const meAfterLogout = await requestJson(`${ctx.baseUrl}/api/auth/me`, {
+      headers: authHeaders(ctx.techToken)
+    });
+    assert.equal(meAfterLogout.status, 401);
   });
 });

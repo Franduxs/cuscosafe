@@ -312,7 +312,7 @@ class _FakeBackend {
 void main() {
   group('CuscoSafeApp - Roles y Consentimiento (Procedimiento B)', () {
     testWidgets(
-      'muestra los 3 roles (Turista, Técnico, Reservas) sin iniciar rastreo automático',
+      'muestra solo vista Turista por defecto y oculta paneles Admin hasta iniciar sesión',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(412, 860);
         tester.view.devicePixelRatio = 1.0;
@@ -341,9 +341,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Turista'), findsOneWidget);
-        expect(find.text('Técnico'), findsOneWidget);
-        expect(find.text('Reservas'), findsOneWidget);
+        expect(find.text('Admin · Técnico'), findsNothing);
+        expect(find.text('Admin · Reservas'), findsNothing);
+        expect(find.text('Técnico'), findsNothing);
+        expect(find.text('Reservas'), findsNothing);
 
         expect(trackingService.isTracking, isFalse);
         expect(trackingService.hasConsent, isFalse);
@@ -353,13 +354,9 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.text('Técnico'));
+        await tester.tap(find.byTooltip('Operador'));
         await tester.pumpAndSettle();
-        expect(find.text('Centro de Control YUYARIY'), findsOneWidget);
-
-        await tester.tap(find.text('Reservas'));
-        await tester.pumpAndSettle();
-        expect(find.text('Área de Reservas · YUYARIY'), findsOneWidget);
+        expect(find.text('Acceso de Operador'), findsOneWidget);
       },
     );
 

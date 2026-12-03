@@ -37,6 +37,7 @@ class TouristHomeScreen extends StatefulWidget {
   final void Function(String action, String target)? onAlternativeContactTap;
   final Future<LatLng?> Function()? sosLocationResolver;
   final Future<void> Function(SosAlertModel model)? persistSosAlert;
+  final VoidCallback? onOperatorLoginTap;
 
   const TouristHomeScreen({
     super.key,
@@ -49,6 +50,7 @@ class TouristHomeScreen extends StatefulWidget {
     this.onAlternativeContactTap,
     this.sosLocationResolver,
     this.persistSosAlert,
+    this.onOperatorLoginTap,
   });
 
   @override
@@ -554,6 +556,15 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
               );
             },
           ),
+          if (widget.onOperatorLoginTap != null)
+            IconButton(
+              icon: const Icon(
+                Icons.admin_panel_settings_outlined,
+                color: Colors.white,
+              ),
+              tooltip: 'Operador',
+              onPressed: widget.onOperatorLoginTap,
+            ),
         ],
       ),
       body: ListView(
