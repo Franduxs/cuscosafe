@@ -82,7 +82,7 @@ class _CuscoSafeAppState extends State<CuscoSafeApp> {
                     Text(
                       errorMessage!,
                       style: const TextStyle(
-                        color: AppColors.statusAlert,
+                        color: AppColors.primaryTerracotta,
                         fontSize: 12,
                       ),
                     ),
