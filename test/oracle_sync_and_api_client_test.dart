@@ -104,6 +104,45 @@ void main() {
       expect(lastPath, '/cuscosafe/api/auth/logout');
       expect(logoutRes['ok'], isTrue);
     });
+
+    test('checkLatestApkRelease consulta GitHub Releases y extrae CuscoSafe.apk',
+        () async {
+      String? lastMethod;
+      Uri? lastUri;
+
+      final client = CuscosafeApiClient(
+        handler: (String method, Uri uri, Map<String, dynamic>? body) async {
+          lastMethod = method;
+          lastUri = uri;
+          return <String, dynamic>{
+            'tag_name': 'v1.0.0-apk',
+            'published_at': '2026-12-03T18:00:00Z',
+            'assets': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'name': 'CuscoSafe.apk',
+                'updated_at': '2026-12-03T19:15:00Z',
+                'browser_download_url':
+                    'https://github.com/Franduxs/cuscosafe/releases/download/v1.0.0-apk/CuscoSafe.apk',
+                'size': 24576000,
+              },
+            ],
+          };
+        },
+      );
+
+      final ApkReleaseInfo info = await client.checkLatestApkRelease();
+      expect(lastMethod, 'GET');
+      expect(
+        lastUri.toString(),
+        'https://api.github.com/repos/Franduxs/cuscosafe/releases/tags/v1.0.0-apk',
+      );
+      expect(info.updatedAt, DateTime.parse('2026-12-03T19:15:00Z'));
+      expect(
+        info.downloadUrl,
+        'https://github.com/Franduxs/cuscosafe/releases/download/v1.0.0-apk/CuscoSafe.apk',
+      );
+      expect(info.sizeBytes, 24576000);
+    });
   });
 
   group('OracleSyncBanner UI', () {

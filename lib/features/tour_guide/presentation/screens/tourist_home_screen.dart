@@ -87,6 +87,9 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
   SosWorkflowState? _sosStatusOverride;
   String? _sosDetail;
 
+  static const MethodChannel _updaterChannel =
+      MethodChannel('cuscosafe/updater');
+
   CuscosafeApiClient get _apiClient =>
       widget.apiClient ?? context.read<SyncDispatcher>().apiClient;
 
@@ -456,6 +459,57 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
     );
   }
 
+  Future<void> _checkAppUpdate() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final ApkReleaseInfo info = await _apiClient.checkLatestApkRelease();
+      if (!mounted) return;
+      final DateTime localDate = info.updatedAt.toLocal();
+      final String dateLabel =
+          '${localDate.year.toString().padLeft(4, '0')}-'
+          '${localDate.month.toString().padLeft(2, '0')}-'
+          '${localDate.day.toString().padLeft(2, '0')} '
+          '${localDate.hour.toString().padLeft(2, '0')}:'
+          '${localDate.minute.toString().padLeft(2, '0')}';
+      final String sizeMb = (info.sizeBytes / (1024 * 1024)).toStringAsFixed(1);
+
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext dialogContext) {
+          return AlertDialog(
+            title: const Text('Actualización de CuscoSafe'),
+            content: Text(
+              'Última compilación: $dateLabel\nTamaño: $sizeMb MB',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cerrar'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  Navigator.of(dialogContext).pop();
+                  await _updaterChannel.invokeMethod<void>(
+                    'openUrl',
+                    <String, dynamic>{'url': info.downloadUrl},
+                  );
+                },
+                child: const Text('Descargar e instalar'),
+              ),
+            ],
+          );
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('No se pudo verificar actualización: $e'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final LocationTrackingService trackingService =
@@ -523,6 +577,11 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.system_update_outlined, color: Colors.white),
+            tooltip: 'Actualizar app',
+            onPressed: _checkAppUpdate,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             tooltip: 'Actualizar estado',

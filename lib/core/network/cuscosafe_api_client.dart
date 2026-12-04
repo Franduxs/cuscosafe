@@ -27,6 +27,19 @@ class CuscosafeApiException implements Exception {
   }
 }
 
+/// Información de la última compilación APK publicada en GitHub Releases.
+class ApkReleaseInfo {
+  final DateTime updatedAt;
+  final String downloadUrl;
+  final int sizeBytes;
+
+  const ApkReleaseInfo({
+    required this.updatedAt,
+    required this.downloadUrl,
+    required this.sizeBytes,
+  });
+}
+
 /// Cliente REST HTTP nativo (dart:io + dart:convert) para la API de CuscoSafe.
 class CuscosafeApiClient {
   static const String defaultBaseUrl = 'https://franduxs-bot.xyz/cuscosafe/api';
@@ -292,6 +305,101 @@ class CuscosafeApiClient {
         if (reason != null && reason.isNotEmpty) 'reason': reason,
         if (incidentId != null && incidentId.isNotEmpty) 'incidentId': incidentId,
       },
+    );
+  }
+
+  /// Consulta el último release APK en GitHub Releases.
+  Future<ApkReleaseInfo> checkLatestApkRelease() async {
+    final Uri uri = Uri.parse(
+      'https://api.github.com/repos/Franduxs/cuscosafe/releases/tags/v1.0.0-apk',
+    );
+
+    Map<String, dynamic> decoded;
+    final HttpJsonHandler? handler = _handler;
+    if (handler != null) {
+      decoded = await handler('GET', uri, null);
+    } else {
+      final HttpClient client = HttpClient()..connectionTimeout = timeout;
+      try {
+        final HttpClientRequest request =
+            await client.openUrl('GET', uri).timeout(timeout);
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/vnd.github+json',
+        );
+        request.headers.set(HttpHeaders.userAgentHeader, 'CuscoSafe-App');
+
+        final HttpClientResponse response =
+            await request.close().timeout(timeout);
+        final String rawBody =
+            await utf8.decoder.bind(response).join().timeout(timeout);
+
+        decoded = <String, dynamic>{};
+        if (rawBody.trim().isNotEmpty) {
+          final dynamic jsonVal = jsonDecode(rawBody);
+          if (jsonVal is Map<String, dynamic>) {
+            decoded = jsonVal;
+          } else if (jsonVal is Map) {
+            decoded = Map<String, dynamic>.from(jsonVal);
+          }
+        }
+
+        if (response.statusCode >= 400) {
+          throw CuscosafeApiException(
+            statusCode: response.statusCode,
+            message: decoded['message']?.toString() ??
+                'Error HTTP ${response.statusCode}',
+          );
+        }
+      } finally {
+        client.close(force: false);
+      }
+    }
+
+    final dynamic assetsRaw = decoded['assets'];
+    if (assetsRaw is! List) {
+      throw const CuscosafeApiException(
+        message: 'No se encontraron assets en el release de GitHub.',
+      );
+    }
+
+    Map<String, dynamic>? apkAsset;
+    for (final dynamic item in assetsRaw) {
+      if (item is Map && item['name']?.toString() == 'CuscoSafe.apk') {
+        apkAsset = Map<String, dynamic>.from(item);
+        break;
+      }
+    }
+
+    if (apkAsset == null) {
+      throw const CuscosafeApiException(
+        message: 'No se encontró CuscoSafe.apk en el release.',
+      );
+    }
+
+    final String downloadUrl =
+        apkAsset['browser_download_url']?.toString() ?? '';
+    if (downloadUrl.isEmpty) {
+      throw const CuscosafeApiException(
+        message: 'El asset CuscoSafe.apk no tiene URL de descarga.',
+      );
+    }
+
+    final String? updatedRaw = apkAsset['updated_at']?.toString() ??
+        decoded['published_at']?.toString();
+    final DateTime updatedAt = updatedRaw != null
+        ? (DateTime.tryParse(updatedRaw) ?? DateTime.now())
+        : DateTime.now();
+
+    final dynamic sizeRaw = apkAsset['size'];
+    final int sizeBytes = sizeRaw is int
+        ? sizeRaw
+        : int.tryParse(sizeRaw?.toString() ?? '') ?? 0;
+
+    return ApkReleaseInfo(
+      updatedAt: updatedAt,
+      downloadUrl: downloadUrl,
+      sizeBytes: sizeBytes,
     );
   }
 }
