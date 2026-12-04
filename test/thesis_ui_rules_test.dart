@@ -572,6 +572,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        await tester.scrollUntilVisible(
+          find.textContaining('Sin consentimiento informado · Coordenadas ocultas'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(
           find.textContaining('Sin consentimiento informado · Coordenadas ocultas'),
           findsOneWidget,
@@ -639,6 +644,11 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Finalizar acceso excepcional'), findsNothing);
+        await tester.scrollUntilVisible(
+          find.text("Q'enqo"),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text("Q'enqo"), findsOneWidget);
 
         // Sin motivo no habilita el acceso excepcional
