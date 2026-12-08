@@ -626,6 +626,16 @@ export function createAppServer(options = {}) {
         return sendJson(res, 404, { error: 'Tour no encontrado.' });
       }
       const metrics = getMetricsFromDb(db, { tourId, role });
+      const baselineAvgMinutes = 17.7;
+      const baselineAvgSeconds = 1062;
+      const avgSec = metrics.sos?.avgResponseSeconds;
+      const hasAvg = typeof avgSec === 'number';
+      metrics.sos = {
+        ...metrics.sos,
+        baselineAvgMinutes,
+        timeSavedMinutes: hasAvg ? Number(((baselineAvgSeconds - avgSec) / 60).toFixed(2)) : null,
+        reductionPercent: hasAvg ? Number((((baselineAvgSeconds - avgSec) / baselineAvgSeconds) * 100).toFixed(1)) : null,
+      };
       return sendJson(res, 200, metrics);
     }
 

@@ -1620,6 +1620,7 @@ async function refreshMetrics() {
     const sosTotalEl = document.getElementById('metric-sos-total');
     const sosSubEl = document.getElementById('metric-sos-breakdown');
     const sosAvgEl = document.getElementById('metric-sos-avg');
+    const sosBaselineEl = document.getElementById('metric-sos-baseline');
     const listEl = document.getElementById('metrics-events-list');
 
     if (badge) badge.textContent = `SQLite · ${metrics.tourId}`;
@@ -1633,6 +1634,13 @@ async function refreshMetrics() {
         typeof metrics.sos?.avgResponseSeconds === 'number'
           ? `${metrics.sos.avgResponseSeconds} s`
           : '--';
+    }
+    if (sosBaselineEl) {
+      const baseMin = metrics.sos?.baselineAvgMinutes ?? 17.7;
+      sosBaselineEl.textContent =
+        typeof metrics.sos?.reductionPercent === 'number' && typeof metrics.sos?.timeSavedMinutes === 'number'
+          ? `Ref. Cap. VI: ${baseMin} min · -${metrics.sos.timeSavedMinutes} min (${metrics.sos.reductionPercent}%)`
+          : `Ref. Cap. VI: ${baseMin} min`;
     }
     if (listEl) {
       listEl.innerHTML = '';
