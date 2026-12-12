@@ -489,4 +489,87 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(logsRes.status, 200);
     assert.ok(logsRes.body.logs.some((l) => l.username === 'tecnico-a' && l.action === 'login_success'));
   });
+
+  it('10. Registros de reservas: creación multi turista, validación, aislamiento y consulta', async () => {
+    const payload = {
+      tourId: 'grupo-a', tourType: 'City Tour VR', schedule: '08:30', shift: 'M', hotel: 'Hotel Cusco',
+      tourists: [
+        { name: 'Ana Prueba', passportNumber: 'PX1001', phone: '+51999111222' },
+        { name: 'Luis Prueba', passportNumber: 'PX1002' }
+      ]
+    };
+    const created = await requestJson(`${ctx.baseUrl}/api/reservas/registros`, {
+      method: 'POST', headers: authHeaders(ctx.resToken), body: JSON.stringify(payload)
+    });
+    assert.equal(created.status, 201);
+    assert.match(created.body.reservation.id, /^RES-[0-9A-F]{6}$/);
+    assert.equal(created.body.tourists.length, 2);
+    assert.ok(created.body.tourists.every((t) => /^T-[0-9A-F]{6}$/.test(t.id)));
+    assert.equal(created.body.tourists[0].isLead, true);
+    assert.equal(created.body.tourists[1].isLead, false);
+    assert.deepEqual(created.body.tourists.map((t) => t.passportNumber), ['PX1001', 'PX1002']);
+    assert.equal(created.body.reservation.hotel, 'Hotel Cusco');
+
+    const state = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
+    assert.equal(state.status, 200);
+    assert.equal(state.body.locationsAccessible, false);
+    assert.ok(state.body.reservations.some((r) => r.id === created.body.reservation.id));
+    const added = state.body.tourists.filter((t) => t.reservationId === created.body.reservation.id);
+    assert.equal(added.length, 2);
+    assert.ok(added.every((t) => t.lastLocation === undefined));
+    assert.ok(added.every((t) => !('lat' in t) && !('lng' in t)));
+
+    const records = await requestJson(`${ctx.baseUrl}/api/reservas/registros?tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
+    assert.equal(records.status, 200);
+    assert.equal(records.body.reservations.find((r) => r.id === created.body.reservation.id).tourists.length, 2);
+
+    for (const invalid of [
+      { ...payload, tourists: [{ name: 'Sin pasaporte' }] },
+      { ...payload, tourists: [] },
+      { ...payload, shift: 'X' },
+      { ...payload, schedule: '25:70' }
+    ]) {
+      const response = await requestJson(`${ctx.baseUrl}/api/reservas/registros`, {
+        method: 'POST', headers: authHeaders(ctx.resToken), body: JSON.stringify(invalid)
+      });
+      assert.equal(response.status, 400);
+    }
+    const denied = await requestJson(`${ctx.baseUrl}/api/reservas/registros`, {
+      method: 'POST', headers: authHeaders(ctx.techToken), body: JSON.stringify(payload)
+    });
+    assert.equal(denied.status, 403);
+  });
+
+  it('11. Persistencia de reservas, incidencias y campos de tour tras reinicio SQLite', async () => {
+    const payload = {
+      tourId: 'grupo-a', tourType: 'City Tour VR', schedule: '09:15', shift: 'T', hotel: 'Hostal Prueba',
+      tourists: [{ name: 'Reserva Persistente', passportNumber: 'PERSIST1' }, { name: 'Acompañante', passportNumber: 'PERSIST2' }]
+    };
+    const created = await requestJson(`${ctx.baseUrl}/api/reservas/registros`, {
+      method: 'POST', headers: authHeaders(ctx.resToken), body: JSON.stringify(payload)
+    });
+    assert.equal(created.status, 201);
+    const incidentRes = await requestJson(`${ctx.baseUrl}/api/incidents`, {
+      method: 'POST', headers: authHeaders(ctx.techToken),
+      body: JSON.stringify({ tourId: 'grupo-a', touristId: 'T-A1', note: 'Persistir incidencia' })
+    });
+    assert.equal(incidentRes.status, 201);
+
+    await new Promise((resolve) => ctx.server.close(resolve));
+    const server = createAppServer({ dataFile: ctx.dataFile });
+    ctx.server = server;
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    ctx.baseUrl = `http://127.0.0.1:${server.address().port}`;
+    ctx.resToken = await loginAs(ctx.baseUrl, 'reservas', 'CuscoRes2026!');
+
+    const records = await requestJson(`${ctx.baseUrl}/api/reservas/registros?tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
+    assert.equal(records.status, 200);
+    assert.ok(records.body.reservations.some((r) => r.id === created.body.reservation.id && r.tourists.length === 2));
+    assert.ok(records.body.incidents.some((inc) => inc.id === incidentRes.body.incident.id));
+    const state = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
+    assert.equal(state.status, 200);
+    assert.equal(state.body.tour.tourName, 'City Tour VR');
+    assert.equal(state.body.tour.groupLabel, 'Grupo A');
+    assert.equal(typeof state.body.tour.checkpoints, 'object');
+  });
 });

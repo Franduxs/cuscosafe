@@ -26,23 +26,68 @@ export function openCuscoSafeDb(dbPath) {
     CREATE TABLE IF NOT EXISTS tours (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      tour_name TEXT,
+      group_label TEXT,
       technician_name TEXT NOT NULL,
+      guide_name TEXT,
       status TEXT NOT NULL,
+      started_at TEXT,
+      finished_at TEXT,
+      current_point_id TEXT,
+      checkpoints_json TEXT,
       exceptional_access_json TEXT NOT NULL,
       created_at TEXT,
       updated_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS reservations (
+      id TEXT PRIMARY KEY,
+      tour_id TEXT NOT NULL,
+      tour_type TEXT NOT NULL,
+      schedule TEXT,
+      shift TEXT NOT NULL,
+      hotel TEXT,
+      meeting_point TEXT,
+      status TEXT NOT NULL DEFAULT 'activa',
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reservations_tour_id ON reservations(tour_id);
+
     CREATE TABLE IF NOT EXISTS tourists (
       id TEXT PRIMARY KEY,
       tour_id TEXT NOT NULL,
+      reservation_id TEXT,
       name TEXT NOT NULL,
+      passport_number TEXT,
+      phone TEXT,
+      is_lead INTEGER NOT NULL DEFAULT 0,
       consent_authorized INTEGER NOT NULL DEFAULT 0,
       consent_updated_at TEXT,
       last_location_json TEXT,
       last_message TEXT,
       last_message_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS incidents (
+      id TEXT PRIMARY KEY,
+      tour_id TEXT NOT NULL,
+      tourist_id TEXT NOT NULL,
+      tourist_name TEXT,
+      status TEXT NOT NULL,
+      current_step TEXT,
+      guide_with_group INTEGER NOT NULL DEFAULT 1,
+      notes TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT,
+      reincorporated_at TEXT,
+      steps_json TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_incidents_tour_id ON incidents(tour_id);
+    CREATE INDEX IF NOT EXISTS idx_incidents_tourist_id ON incidents(tourist_id);
 
     CREATE TABLE IF NOT EXISTS locations_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -128,6 +173,17 @@ export function openCuscoSafeDb(dbPath) {
     }
   };
 
+  ensureColumn('tours', 'tour_name', 'TEXT');
+  ensureColumn('tours', 'group_label', 'TEXT');
+  ensureColumn('tours', 'guide_name', 'TEXT');
+  ensureColumn('tours', 'started_at', 'TEXT');
+  ensureColumn('tours', 'finished_at', 'TEXT');
+  ensureColumn('tours', 'current_point_id', 'TEXT');
+  ensureColumn('tours', 'checkpoints_json', 'TEXT');
+  ensureColumn('tourists', 'reservation_id', 'TEXT');
+  ensureColumn('tourists', 'passport_number', 'TEXT');
+  ensureColumn('tourists', 'phone', 'TEXT');
+  ensureColumn('tourists', 'is_lead', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('tourists', 'last_message', 'TEXT');
   ensureColumn('tourists', 'last_message_at', 'TEXT');
   ensureColumn('locations_history', 'message', 'TEXT');
@@ -150,8 +206,15 @@ export function loadStateFromDb(db) {
     tours[r.id] = {
       id: r.id,
       name: r.name,
+      tourName: r.tour_name || r.name,
+      groupLabel: r.group_label || r.name,
       technicianName: r.technician_name,
+      guideName: r.guide_name || '',
       status: r.status,
+      startedAt: r.started_at || null,
+      finishedAt: r.finished_at || null,
+      currentPointId: r.current_point_id || null,
+      checkpoints: JSON.parse(r.checkpoints_json || '{}'),
       exceptionalAccess: JSON.parse(r.exceptional_access_json || 'null'),
       createdAt: r.created_at || undefined,
       updatedAt: r.updated_at || undefined
@@ -181,13 +244,52 @@ export function loadStateFromDb(db) {
   const tourists = touristRows.map((tr) => ({
     id: tr.id,
     tourId: tr.tour_id,
+    reservationId: tr.reservation_id || null,
     name: tr.name,
+    passportNumber: tr.passport_number || null,
+    phone: tr.phone || null,
+    isLead: Boolean(tr.is_lead),
     consentAuthorized: Boolean(tr.consent_authorized),
     consentUpdatedAt: tr.consent_updated_at || null,
     lastLocation: tr.last_location_json ? JSON.parse(tr.last_location_json) : null,
     lastMessage: tr.last_message || null,
     lastMessageAt: tr.last_message_at || null,
     locationHistory: historyByTourist.get(tr.id) || []
+  }));
+
+  const reservationRows = db
+    .prepare('SELECT * FROM reservations ORDER BY created_at DESC')
+    .all();
+  const reservations = reservationRows.map((rv) => ({
+    id: rv.id,
+    tourId: rv.tour_id,
+    tourType: rv.tour_type,
+    schedule: rv.schedule || null,
+    shift: rv.shift,
+    hotel: rv.hotel || null,
+    meetingPoint: rv.meeting_point || null,
+    status: rv.status || 'activa',
+    createdBy: rv.created_by || null,
+    createdAt: rv.created_at,
+    updatedAt: rv.updated_at || null
+  }));
+
+  const incidentRows = db
+    .prepare('SELECT * FROM incidents ORDER BY created_at DESC')
+    .all();
+  const incidents = incidentRows.map((inc) => ({
+    id: inc.id,
+    tourId: inc.tour_id,
+    touristId: inc.tourist_id,
+    touristName: inc.tourist_name || '',
+    status: inc.status,
+    currentStep: inc.current_step || null,
+    guideWithGroup: Boolean(inc.guide_with_group),
+    notes: inc.notes || '',
+    createdAt: inc.created_at,
+    updatedAt: inc.updated_at || null,
+    reincorporatedAt: inc.reincorporated_at || null,
+    steps: inc.steps_json ? JSON.parse(inc.steps_json) : []
   }));
 
   const sosRows = db.prepare('SELECT * FROM sos_events').all();
@@ -240,7 +342,9 @@ export function loadStateFromDb(db) {
   return {
     tours,
     tourists,
+    reservations,
     sosAlerts: sosEvents,
+    incidents,
     schedules,
     exceptionalAccessLogs
   };
@@ -252,6 +356,8 @@ export function persistStateToDb(db, store) {
     db.exec(`
       DELETE FROM locations_history;
       DELETE FROM tourists;
+      DELETE FROM reservations;
+      DELETE FROM incidents;
       DELETE FROM sos_events;
       DELETE FROM schedules;
       DELETE FROM exceptional_access_logs;
@@ -259,24 +365,61 @@ export function persistStateToDb(db, store) {
     `);
 
     const insertTour = db.prepare(`
-      INSERT INTO tours (id, name, technician_name, status, exceptional_access_json, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tours (
+        id, name, tour_name, group_label, technician_name, guide_name,
+        status, started_at, finished_at, current_point_id, checkpoints_json,
+        exceptional_access_json, created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const tour of Object.values(store.tours || {})) {
       insertTour.run(
         tour.id,
         tour.name,
+        tour.tourName || tour.name,
+        tour.groupLabel || tour.name,
         tour.technicianName || '',
+        tour.guideName || '',
         tour.status || 'activo',
+        tour.startedAt || null,
+        tour.finishedAt || null,
+        tour.currentPointId || null,
+        JSON.stringify(tour.checkpoints || {}),
         JSON.stringify(tour.exceptionalAccess ?? null),
         tour.createdAt || null,
         tour.updatedAt || null
       );
     }
 
+    const insertReservation = db.prepare(`
+      INSERT INTO reservations (
+        id, tour_id, tour_type, schedule, shift, hotel, meeting_point,
+        status, created_by, created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const rv of store.reservations || []) {
+      insertReservation.run(
+        rv.id,
+        rv.tourId,
+        rv.tourType,
+        rv.schedule || null,
+        rv.shift,
+        rv.hotel || null,
+        rv.meetingPoint || null,
+        rv.status || 'activa',
+        rv.createdBy || null,
+        rv.createdAt,
+        rv.updatedAt || null
+      );
+    }
+
     const insertTourist = db.prepare(`
-      INSERT INTO tourists (id, tour_id, name, consent_authorized, consent_updated_at, last_location_json, last_message, last_message_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tourists (
+        id, tour_id, reservation_id, name, passport_number, phone, is_lead,
+        consent_authorized, consent_updated_at, last_location_json, last_message, last_message_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const insertLocation = db.prepare(`
       INSERT INTO locations_history (tourist_id, tour_id, lat, lng, accuracy, captured_at, received_at, source, message)
@@ -287,7 +430,11 @@ export function persistStateToDb(db, store) {
       insertTourist.run(
         t.id,
         t.tourId,
+        t.reservationId || null,
         t.name,
+        t.passportNumber || null,
+        t.phone || null,
+        t.isLead ? 1 : 0,
         t.consentAuthorized ? 1 : 0,
         t.consentUpdatedAt || null,
         t.lastLocation ? JSON.stringify(t.lastLocation) : null,
@@ -309,6 +456,30 @@ export function persistStateToDb(db, store) {
           );
         }
       }
+    }
+
+    const insertIncident = db.prepare(`
+      INSERT INTO incidents (
+        id, tour_id, tourist_id, tourist_name, status, current_step,
+        guide_with_group, notes, created_at, updated_at, reincorporated_at, steps_json
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const inc of store.incidents || []) {
+      insertIncident.run(
+        inc.id,
+        inc.tourId,
+        inc.touristId,
+        inc.touristName || null,
+        inc.status,
+        inc.currentStep || null,
+        inc.guideWithGroup ? 1 : 0,
+        inc.notes || '',
+        inc.createdAt,
+        inc.updatedAt || null,
+        inc.reincorporatedAt || null,
+        JSON.stringify(inc.steps || [])
+      );
     }
 
     const insertSos = db.prepare(`

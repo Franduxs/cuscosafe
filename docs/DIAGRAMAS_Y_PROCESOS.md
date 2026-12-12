@@ -39,29 +39,67 @@ flowchart TD
 
 ```mermaid
 erDiagram
+    TOURS ||--o{ RESERVATIONS : "organiza"
+    RESERVATIONS ||--o{ TOURISTS : "registra"
     TOURS ||--o{ TOURISTS : "agrupa"
+    TOURS ||--o{ INCIDENTS : "registra"
+    TOURISTS ||--o{ INCIDENTS : "reporta"
     TOURISTS ||--o{ LOCATIONS_HISTORY : "registra"
     TOURISTS ||--o{ SOS_EVENTS : "emite"
     TOURS ||--o{ SCHEDULES : "programa"
     TOURS ||--o{ EXCEPTIONAL_ACCESS_LOGS : "audita"
 
     TOURS {
-        int id PK
-        string code
+        string id PK
         string name
-        string complex_name
+        string tour_name
+        string group_label
+        string guide_name
+        string started_at
+        string finished_at
+        string current_point_id
+        string checkpoints_json
         string status
-        string created_at
     }
 
     TOURISTS {
-        int id PK
-        int tour_id FK
-        string full_name
-        string document_number
-        string consent_status
-        string tracking_status
+        string id PK
+        string tour_id FK
+        string reservation_id FK
+        string name
+        string passport_number
+        string phone
+        boolean is_lead
+        boolean consent_authorized
+    }
+
+    RESERVATIONS {
+        string id PK
+        string tour_id FK
+        string tour_type
+        string schedule
+        string shift
+        string hotel
+        string meeting_point
+        string status
+        string created_by
+        string created_at
         string updated_at
+    }
+
+    INCIDENTS {
+        string id PK
+        string tour_id FK
+        string tourist_id FK
+        string tourist_name
+        string status
+        string current_step
+        boolean guide_with_group
+        string notes
+        string created_at
+        string updated_at
+        string reincorporated_at
+        string steps_json
     }
 
     LOCATIONS_HISTORY {
@@ -200,3 +238,24 @@ sequenceDiagram
     DB-->>API: Registro auditado
     API-->>UI: Habilita vista excepcional temporal de ubicación
 ```
+
+### Registro de una reserva con varias personas
+
+```mermaid
+sequenceDiagram
+    actor R as Reservas
+    participant UI as PWA · Registros
+    participant API as POST /api/reservas/registros
+    participant DB as SQLite
+
+    R->>UI: Elige grupo A/B, tour, horario, turno, hotel y pasajeros
+    UI->>API: Envía reserva y lista de 1 a 20 turistas
+    API->>API: Valida campos y pasaportes únicos en el grupo
+    API->>DB: Guarda reserva y turistas en una transacción
+    Note over API,DB: El primer turista queda marcado como titular (is_lead)
+    DB-->>API: Confirmación persistida
+    API-->>UI: Reserva y turistas creados
+    UI->>API: GET /api/state para refrescar la vista
+```
+
+`shift` (`M`/`T`) representa mañana/tarde y es independiente de `tour_id` (`grupo-a`/`grupo-b`). Las tablas de registros presentan reservas, turistas e incidencias del tour seleccionado; el rol Reservas conserva el aislamiento de coordenadas.

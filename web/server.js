@@ -168,8 +168,11 @@ export function buildDefaultState(nowDate = new Date()) {
       {
         id: 'T-A1',
         tourId: 'grupo-a',
+        reservationId: null,
         name: 'Mateo Paredes',
+        passportNumber: null,
         phone: '+51 984 111 201',
+        isLead: false,
         consentAuthorized: false,
         consentUpdatedAt: null,
         lastLocation: null,
@@ -178,8 +181,11 @@ export function buildDefaultState(nowDate = new Date()) {
       {
         id: 'T-A2',
         tourId: 'grupo-a',
+        reservationId: null,
         name: 'Ana García',
+        passportNumber: null,
         phone: '+51 984 111 202',
+        isLead: false,
         consentAuthorized: true,
         consentUpdatedAt: isoAgo(78),
         lastLocation: {
@@ -194,8 +200,11 @@ export function buildDefaultState(nowDate = new Date()) {
       {
         id: 'T-A3',
         tourId: 'grupo-a',
+        reservationId: null,
         name: 'Luis Mendoza',
+        passportNumber: null,
         phone: '+51 984 111 203',
+        isLead: false,
         consentAuthorized: true,
         consentUpdatedAt: isoAgo(77),
         lastLocation: {
@@ -210,8 +219,11 @@ export function buildDefaultState(nowDate = new Date()) {
       {
         id: 'T-A4',
         tourId: 'grupo-a',
+        reservationId: null,
         name: 'Sofía Torres',
+        passportNumber: null,
         phone: '+51 984 111 204',
+        isLead: false,
         consentAuthorized: false,
         consentUpdatedAt: isoAgo(76),
         lastLocation: null,
@@ -220,8 +232,11 @@ export function buildDefaultState(nowDate = new Date()) {
       {
         id: 'T-B1',
         tourId: 'grupo-b',
+        reservationId: null,
         name: 'Diego Rojas',
+        passportNumber: null,
         phone: '+51 984 222 301',
+        isLead: false,
         consentAuthorized: true,
         consentUpdatedAt: isoAgo(95),
         lastLocation: {
@@ -236,8 +251,11 @@ export function buildDefaultState(nowDate = new Date()) {
       {
         id: 'T-B2',
         tourId: 'grupo-b',
+        reservationId: null,
         name: 'Valeria Vega',
+        passportNumber: null,
         phone: '+51 984 222 302',
+        isLead: false,
         consentAuthorized: true,
         consentUpdatedAt: isoAgo(94),
         lastLocation: {
@@ -250,6 +268,7 @@ export function buildDefaultState(nowDate = new Date()) {
         locationHistory: []
       }
     ],
+    reservations: [],
     sosAlerts: [],
     incidents: []
   };
@@ -334,6 +353,72 @@ function getTour(store, tourId) {
   return store.tours[tourId];
 }
 
+function normalizeStore(loaded) {
+  if (!Array.isArray(loaded.reservations)) {
+    loaded.reservations = [];
+  }
+  if (!Array.isArray(loaded.incidents)) {
+    loaded.incidents = [];
+  }
+  for (const tour of Object.values(loaded.tours || {})) {
+    if (!tour.checkpoints || typeof tour.checkpoints !== 'object' || Array.isArray(tour.checkpoints)) {
+      tour.checkpoints = createEmptyCheckpoints();
+    } else {
+      tour.checkpoints = { ...createEmptyCheckpoints(), ...tour.checkpoints };
+    }
+  }
+  return loaded;
+}
+
+function generateUniqueId(prefix, existingItems) {
+  const used = new Set((existingItems || []).map((item) => item.id));
+  let candidate;
+  do {
+    candidate = prefix + crypto.randomBytes(3).toString('hex').toUpperCase();
+  } while (used.has(candidate));
+  return candidate;
+}
+
+function validateReservationTourists(rawTourists, existingReservationTourists = []) {
+  if (!Array.isArray(rawTourists) || rawTourists.length < 1 || rawTourists.length > 20) {
+    return { error: 'Debe ingresar entre 1 y 20 turistas.' };
+  }
+  const seenPassports = new Set(
+    existingReservationTourists
+      .map((t) => (typeof t.passportNumber === 'string' ? t.passportNumber.trim().toUpperCase() : ''))
+      .filter(Boolean)
+  );
+  const validated = [];
+  for (const item of rawTourists) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { error: 'Formato de turista inválido.' };
+    }
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const passportNumber = typeof item.passportNumber === 'string' ? item.passportNumber.trim() : '';
+    const rawPhone = item.phone === undefined || item.phone === null ? '' : String(item.phone).trim();
+    if (!name || name.length > 120) {
+      return { error: 'Cada turista requiere nombre válido (1 a 120 caracteres).' };
+    }
+    if (!passportNumber || passportNumber.length > 40) {
+      return { error: 'Cada turista requiere número de pasaporte válido (1 a 40 caracteres).' };
+    }
+    if (rawPhone.length > 40) {
+      return { error: 'El teléfono del turista no debe superar 40 caracteres.' };
+    }
+    const passportKey = passportNumber.toUpperCase();
+    if (seenPassports.has(passportKey)) {
+      return { error: `Pasaporte duplicado en la misma reserva: ${passportNumber}.` };
+    }
+    seenPassports.add(passportKey);
+    validated.push({
+      name,
+      passportNumber,
+      phone: rawPhone || null
+    });
+  }
+  return { tourists: validated };
+}
+
 function buildRoleState(store, { role, tourId, touristId, nowDate }) {
   const nowMs = nowDate.getTime();
   const serverTime = nowDate.toISOString();
@@ -345,6 +430,9 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
       store.tourists[0];
     const tour = store.tours[activeTourist.tourId];
     const tourActive = tour.status !== 'finalizado';
+    const reservation = activeTourist.reservationId
+      ? (store.reservations || []).find((r) => r.id === activeTourist.reservationId) || null
+      : null;
 
     return {
       role: 'tourist',
@@ -354,12 +442,20 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
       agencyOffice: AGENCY_OFFICE,
       selectableTourists: store.tourists
         .filter((t) => t.tourId === tour.id)
-        .map((t) => ({ id: t.id, name: t.name, tourId: t.tourId })),
+        .map((t) => ({ id: t.id, name: t.name, tourId: t.tourId, isLead: Boolean(t.isLead) })),
       tourist: {
         id: activeTourist.id,
         tourId: activeTourist.tourId,
+        reservationId: activeTourist.reservationId || null,
         name: activeTourist.name,
-        phone: activeTourist.phone,
+        passportNumber: activeTourist.passportNumber || null,
+        phone: activeTourist.phone || null,
+        isLead: Boolean(activeTourist.isLead),
+        tourType: reservation ? reservation.tourType : (tour.tourName || null),
+        schedule: reservation ? reservation.schedule : null,
+        shift: reservation ? reservation.shift : null,
+        hotel: reservation ? reservation.hotel : null,
+        meetingPoint: reservation ? reservation.meetingPoint : null,
         consentAuthorized: activeTourist.consentAuthorized,
         consentUpdatedAt: activeTourist.consentUpdatedAt,
         lastMessage: activeTourist.lastMessage || null,
@@ -408,8 +504,11 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
         return {
           id: t.id,
           tourId: t.tourId,
+          reservationId: t.reservationId || null,
           name: t.name,
-          phone: t.phone,
+          passportNumber: t.passportNumber || null,
+          phone: t.phone || null,
+          isLead: Boolean(t.isLead),
           consentAuthorized: t.consentAuthorized,
           consentUpdatedAt: t.consentUpdatedAt,
           locationRestrictedReason: !tourActive
@@ -459,13 +558,29 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
     const tourActive = selectedTour.status !== 'finalizado';
     const allowCoords = tourActive && Boolean(selectedTour.exceptionalAccess?.active);
 
+    const reservationsById = new Map((store.reservations || []).map((r) => [r.id, r]));
+    const reservations = (store.reservations || [])
+      .filter((r) => r.tourId === selectedTour.id)
+      .slice()
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
     const tourists = store.tourists
       .filter((t) => t.tourId === selectedTour.id)
       .map((t) => {
+        const resObj = t.reservationId ? reservationsById.get(t.reservationId) || null : null;
         const base = {
           id: t.id,
           tourId: t.tourId,
+          reservationId: t.reservationId || null,
           name: t.name,
+          passportNumber: t.passportNumber || null,
+          phone: t.phone || null,
+          isLead: Boolean(t.isLead),
+          tourType: resObj ? resObj.tourType : null,
+          schedule: resObj ? resObj.schedule : null,
+          shift: resObj ? resObj.shift : null,
+          hotel: resObj ? resObj.hotel : null,
+          meetingPoint: resObj ? resObj.meetingPoint : null,
           consentAuthorized: t.consentAuthorized,
           lastMessage: t.lastMessage || null,
           lastMessageAt: t.lastMessageAt || null
@@ -502,6 +617,7 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
         currentPointName: getPointName(selectedTour.currentPointId)
       },
       locationsAccessible: allowCoords,
+      reservations,
       tourists,
       incidents: store.incidents.filter((inc) => inc.tourId === selectedTour.id),
       sosAlerts: store.sosAlerts
@@ -545,7 +661,7 @@ export function createAppServer(options = {}) {
   function loadState() {
     const fromDb = loadStateFromDb(db);
     if (fromDb) {
-      return fromDb;
+      return normalizeStore(fromDb);
     }
 
     // Migración automática desde JSON legado si la DB está vacía
@@ -554,8 +670,9 @@ export function createAppServer(options = {}) {
         const raw = fs.readFileSync(dataFile, 'utf-8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.tours && Array.isArray(parsed.tourists)) {
-          persistStateToDb(db, parsed);
-          return parsed;
+          const normalized = normalizeStore(parsed);
+          persistStateToDb(db, normalized);
+          return normalized;
         }
       }
     } catch (err) {
@@ -1058,6 +1175,148 @@ export function createAppServer(options = {}) {
 
       persistState(store);
       return sendJson(res, 200, { ok: true, tour });
+    }
+
+    if (method === 'GET' && pathname === '/api/reservas/registros') {
+      const session = requireOperatorAuth(req, res, ['reservas']);
+      if (!session) return;
+      const tourId = urlObj.searchParams.get('tourId');
+      if (tourId && !getTour(store, tourId)) {
+        return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      }
+      const reservations = (store.reservations || [])
+        .filter((r) => !tourId || r.tourId === tourId)
+        .slice()
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .map((r) => ({
+          ...r,
+          tourists: store.tourists.filter((t) => t.reservationId === r.id)
+        }));
+      const incidents = (store.incidents || []).filter((inc) => !tourId || inc.tourId === tourId);
+      return sendJson(res, 200, { ok: true, reservations, incidents });
+    }
+
+    if (method === 'POST' && pathname === '/api/reservas/registros') {
+      const session = requireOperatorAuth(req, res, ['reservas']);
+      if (!session) return;
+      const body = await parseJsonBody(req);
+      const tour = getTour(store, body.tourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+
+      const tourType = typeof body.tourType === 'string' ? body.tourType.trim() : '';
+      if (!tourType || tourType.length > 120) {
+        return sendJson(res, 400, { error: 'Tipo de tour inválido (1 a 120 caracteres).' });
+      }
+      const schedule = typeof body.schedule === 'string' ? body.schedule.trim() : '';
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) {
+        return sendJson(res, 400, { error: 'Horario inválido. Use formato HH:mm (00:00-23:59).' });
+      }
+      const shift = typeof body.shift === 'string' ? body.shift.trim() : '';
+      if (shift !== 'M' && shift !== 'T') {
+        return sendJson(res, 400, { error: 'Turno inválido. Use M (Mañana) o T (Tarde).' });
+      }
+      const hotel = typeof body.hotel === 'string' ? body.hotel.trim() : '';
+      if (!hotel || hotel.length > 160) {
+        return sendJson(res, 400, { error: 'Hotel o alojamiento requerido (máximo 160 caracteres).' });
+      }
+      const rawMeetingPoint = body.meetingPoint === undefined || body.meetingPoint === null
+        ? ''
+        : typeof body.meetingPoint === 'string'
+          ? body.meetingPoint.trim()
+          : null;
+      if (rawMeetingPoint === null || rawMeetingPoint.length > 160) {
+        return sendJson(res, 400, { error: 'Punto de encuentro inválido (máximo 160 caracteres).' });
+      }
+      const meetingPoint = rawMeetingPoint || null;
+
+      const validatedResult = validateReservationTourists(body.tourists);
+      if (validatedResult.error) {
+        return sendJson(res, 400, { error: validatedResult.error });
+      }
+
+      const nowIso = getNow().toISOString();
+      const reservation = {
+        id: generateUniqueId('RES-', store.reservations),
+        tourId: tour.id,
+        tourType,
+        schedule,
+        shift,
+        hotel,
+        meetingPoint,
+        status: 'activa',
+        createdBy: session.username,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+
+      const createdTourists = [];
+      for (let i = 0; i < validatedResult.tourists.length; i++) {
+        const vt = validatedResult.tourists[i];
+        const touristObj = {
+          id: generateUniqueId('T-', [...store.tourists, ...createdTourists]),
+          tourId: tour.id,
+          reservationId: reservation.id,
+          name: vt.name,
+          passportNumber: vt.passportNumber,
+          phone: vt.phone,
+          isLead: i === 0,
+          consentAuthorized: false,
+          consentUpdatedAt: null,
+          lastLocation: null,
+          lastMessage: null,
+          lastMessageAt: null,
+          locationHistory: []
+        };
+        createdTourists.push(touristObj);
+      }
+
+      store.reservations.unshift(reservation);
+      store.tourists.push(...createdTourists);
+      persistState(store);
+      return sendJson(res, 201, { ok: true, reservation, tourists: createdTourists });
+    }
+
+    const addRegTouristsMatch = pathname.match(/^\/api\/reservas\/registros\/([^/]+)\/tourists$/);
+    if (method === 'POST' && addRegTouristsMatch) {
+      const session = requireOperatorAuth(req, res, ['reservas']);
+      if (!session) return;
+      const resId = decodeURIComponent(addRegTouristsMatch[1]);
+      const reservation = (store.reservations || []).find((r) => r.id === resId);
+      if (!reservation) {
+        return sendJson(res, 404, { error: 'Reserva no encontrada.' });
+      }
+      const body = await parseJsonBody(req);
+      const existingInRes = store.tourists.filter((t) => t.reservationId === reservation.id);
+      const validatedResult = validateReservationTourists(body.tourists, existingInRes);
+      if (validatedResult.error) {
+        return sendJson(res, 400, { error: validatedResult.error });
+      }
+
+      const createdTourists = [];
+      for (let i = 0; i < validatedResult.tourists.length; i++) {
+        const vt = validatedResult.tourists[i];
+        const touristObj = {
+          id: generateUniqueId('T-', [...store.tourists, ...createdTourists]),
+          tourId: reservation.tourId,
+          reservationId: reservation.id,
+          name: vt.name,
+          passportNumber: vt.passportNumber,
+          phone: vt.phone,
+          isLead: existingInRes.length === 0 && i === 0,
+          consentAuthorized: false,
+          consentUpdatedAt: null,
+          lastLocation: null,
+          lastMessage: null,
+          lastMessageAt: null,
+          locationHistory: []
+        };
+        createdTourists.push(touristObj);
+      }
+
+      reservation.updatedAt = getNow().toISOString();
+      store.tourists.push(...createdTourists);
+      persistState(store);
+      return sendJson(res, 201, { ok: true, reservation, tourists: createdTourists });
     }
 
     if (method === 'POST' && pathname === '/api/reservas/exceptional-access') {

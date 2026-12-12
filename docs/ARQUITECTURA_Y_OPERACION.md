@@ -42,9 +42,11 @@ La base de datos se inicializa con `PRAGMA journal_mode = WAL;` y `PRAGMA foreig
 
 | Tabla | Propósito | Campos Clave |
 | :--- | :--- | :--- |
-| `tours` | Catálogo y estado de tours activos/finalizados | `id`, `name`, `status`, `guide_name`, `technician_name`, `created_at` |
-| `tourists` | Turistas asociados a un tour y su último estado | `user_id`, `tour_id`, `name`, `battery_level`, `consent_authorized`, `last_seen` |
-| `locations_history` | Historial de coordenadas GPS reportadas | `id`, `tour_id`, `user_id`, `lat`, `lng`, `accuracy_meters`, `recorded_at` |
+| `tours` | Catálogo, grupo operativo y estado de tours | `id`, `name`, `tour_name`, `group_label`, `guide_name`, `technician_name`, `started_at`, `finished_at`, `current_point_id`, `checkpoints_json`, `status` |
+| `reservations` | Reservas comerciales con turno aparte del grupo operativo | `id`, `tour_id`, `tour_type`, `schedule`, `shift`, `hotel`, `meeting_point`, `status`, `created_by`, `created_at`, `updated_at` |
+| `tourists` | Turistas asociados a un tour y opcionalmente a una reserva | `id`, `tour_id`, `reservation_id`, `name`, `passport_number`, `phone`, `is_lead`, `consent_authorized`, `last_location_json` |
+| `incidents` | Seguimiento de separación y reincorporación de turistas | `id`, `tour_id`, `tourist_id`, `status`, `current_step`, `guide_with_group`, `notes`, `steps_json`, fechas |
+| `locations_history` | Historial de coordenadas GPS reportadas | `id`, `tour_id`, `tourist_id`, `lat`, `lng`, `accuracy`, `captured_at`, `received_at` |
 | `sos_events` | Eventos de emergencia SOS y su atención | `id`, `tour_id`, `user_id`, `lat`, `lng`, `status`, `attended_by`, `created_at` |
 | `schedules` | Horarios de ingreso/salida en los 8 complejos | `id`, `tour_id`, `complex_name`, `scheduled_time`, `status`, `updated_at` |
 | `exceptional_access_logs` | Auditoría de habilitación de acceso excepcional | `id`, `tour_id`, `enabled`, `reason`, `authorized_by`, `created_at` |
@@ -70,10 +72,15 @@ La base de datos se inicializa con `PRAGMA journal_mode = WAL;` y `PRAGMA foreig
   - Registra o actualiza horarios de los 8 complejos oficiales.
 - `POST /api/exceptional-access`:
   - Habilita o deshabilita el acceso excepcional para un tour.
+- `POST /api/reservas/registros`:
+  - Registra una reserva para el grupo operativo elegido y de 1 a 20 turistas; el primero queda como titular (`is_lead`). Valida pasaportes únicos por reserva, horario `HH:mm` y turno `M` o `T`.
+- `POST /api/reservas/registros/:id/tourists` y `GET /api/reservas/registros?tourId=<id>`:
+  - Agrega acompañantes y consulta las reservas, turistas anidados e incidencias del grupo. Los turnos de mañana/tarde son independientes de los grupos `grupo-a`/`grupo-b`.
 
 ### Reglas de Aislamiento de `Reservas`
 - El rol **Reservas** tiene acceso a horarios de complejos, incidentes de reserva y control de acceso excepcional.
 - No expone telemetría granular ni acciones operativas exclusivas del rol **Técnico** (como atención directa de alertas SOS en mapa de campo).
+- La vista de registros incluye datos de reserva y turistas, junto con incidencias; las coordenadas siguen ocultas salvo el acceso excepcional existente.
 
 ---
 

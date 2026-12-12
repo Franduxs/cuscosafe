@@ -741,7 +741,7 @@ function renderTouristView(data) {
   if (select && Array.isArray(data.selectableTourists)) {
     const prev = select.value;
     select.innerHTML = data.selectableTourists
-      .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.id)})</option>`)
+      .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.id)})${t.isLead ? ' (Titular)' : ''}</option>`)
       .join('');
     select.value = data.tourist.id || prev;
   }
@@ -749,6 +749,19 @@ function renderTouristView(data) {
   document.getElementById('t-tour-name').textContent = `${data.tour.tourName} (${data.tour.groupLabel})`;
   document.getElementById('t-technician-name').textContent = `${data.tour.groupLabel} · ${data.tour.technicianName}`;
   document.getElementById('t-current-point').textContent = data.tour.currentPointName;
+
+  const setText = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  };
+  const t = data.tourist || {};
+  setText('t-reservation', t.reservationId ? `${t.reservationId}${t.isLead ? ' (Titular)' : ''}` : 'Sin reserva');
+  setText('t-passport', t.passportNumber || '—');
+  setText('t-tour-type', t.tourType || data.tour.tourName || '—');
+  setText('t-schedule', t.schedule || '—');
+  setText('t-shift', t.shift === 'M' ? 'Mañana (M)' : t.shift === 'T' ? 'Tarde (T)' : '—');
+  setText('t-hotel', t.hotel || '—');
+  setText('t-meeting-point', t.meetingPoint || '—');
 
   const isFinished = data.tour.status === 'finalizado';
   const statusBadge = document.getElementById('t-tour-status-badge');
@@ -1205,6 +1218,259 @@ function renderReservasView(data) {
     document.getElementById('btn-enable-exceptional').disabled = isFinished;
     destroyMap('reservas');
   }
+
+  renderRegistrosView(data);
+}
+
+function updateRegTouristLabels() {
+  const list = document.getElementById('reg-tourists-list');
+  if (!list) return;
+  const rows = list.querySelectorAll('.reg-tourist-row');
+  rows.forEach((row, index) => {
+    const label = row.querySelector('.reg-tourist-index');
+    if (label) {
+      label.textContent = index === 0 ? 'Titular' : `Turista ${index + 1}`;
+    }
+    const removeBtn = row.querySelector('[data-remove-reg-tourist]');
+    if (removeBtn) {
+      removeBtn.disabled = rows.length <= 1;
+    }
+  });
+}
+
+function addRegTouristRow(data = {}) {
+  const list = document.getElementById('reg-tourists-list');
+  if (!list) return;
+  const currentRows = list.querySelectorAll('.reg-tourist-row').length;
+  if (currentRows >= 20) {
+    showBanner('Máximo 20 turistas por reserva.');
+    return;
+  }
+
+  const row = document.createElement('div');
+  row.className = 'reg-tourist-row';
+  row.innerHTML = `
+    <span class="reg-tourist-index">Titular</span>
+    <input type="text" class="form-input reg-t-name" placeholder="Nombre completo" maxlength="120" value="${escapeHtml(data.name || '')}">
+    <input type="text" class="form-input reg-t-passport" placeholder="Nro. pasaporte" maxlength="40" value="${escapeHtml(data.passportNumber || '')}">
+    <input type="text" class="form-input reg-t-phone" placeholder="Teléfono (opcional)" maxlength="40" value="${escapeHtml(data.phone || '')}">
+    <button type="button" class="btn-xs" data-remove-reg-tourist>Quitar</button>
+  `;
+  list.appendChild(row);
+  updateRegTouristLabels();
+}
+
+function resetRegistrationForm() {
+  const tourTypeEl = document.getElementById('reg-tour-type');
+  const scheduleEl = document.getElementById('reg-schedule');
+  const shiftEl = document.getElementById('reg-shift');
+  const hotelEl = document.getElementById('reg-hotel');
+  const meetingEl = document.getElementById('reg-meeting-point');
+  const list = document.getElementById('reg-tourists-list');
+
+  if (tourTypeEl) tourTypeEl.value = '';
+  if (scheduleEl) scheduleEl.value = '';
+  if (shiftEl) shiftEl.value = 'M';
+  if (hotelEl) hotelEl.value = '';
+  if (meetingEl) meetingEl.value = '';
+  if (list) {
+    list.innerHTML = '';
+    addRegTouristRow();
+  }
+}
+
+async function saveRegistration() {
+  const tourId = document.getElementById('reg-tour-select')?.value || '';
+  const tourType = (document.getElementById('reg-tour-type')?.value || '').trim();
+  const schedule = (document.getElementById('reg-schedule')?.value || '').trim();
+  const shift = document.getElementById('reg-shift')?.value || '';
+  const hotel = (document.getElementById('reg-hotel')?.value || '').trim();
+  const meetingPoint = (document.getElementById('reg-meeting-point')?.value || '').trim();
+
+  if (!tourId) {
+    showBanner('Seleccione un grupo operativo.');
+    return;
+  }
+  if (!tourType || tourType.length > 120) {
+    showBanner('Ingrese un tipo de tour válido (máximo 120 caracteres).');
+    return;
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) {
+    showBanner('Ingrese un horario válido en formato HH:mm.');
+    return;
+  }
+  if (shift !== 'M' && shift !== 'T') {
+    showBanner('Seleccione un turno válido (M o T).');
+    return;
+  }
+  if (!hotel || hotel.length > 160) {
+    showBanner('Ingrese el hotel o alojamiento (máximo 160 caracteres).');
+    return;
+  }
+  if (meetingPoint.length > 160) {
+    showBanner('El punto de encuentro no debe superar 160 caracteres.');
+    return;
+  }
+
+  const rows = Array.from(document.querySelectorAll('#reg-tourists-list .reg-tourist-row'));
+  if (!rows.length) {
+    showBanner('Agregue al menos un turista a la reserva.');
+    return;
+  }
+
+  const tourists = [];
+  const seenPassports = new Set();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const name = (row.querySelector('.reg-t-name')?.value || '').trim();
+    const passportNumber = (row.querySelector('.reg-t-passport')?.value || '').trim();
+    const phone = (row.querySelector('.reg-t-phone')?.value || '').trim();
+
+    if (!name || name.length > 120) {
+      showBanner(`Complete el nombre del ${i === 0 ? 'titular' : `turista ${i + 1}`}.`);
+      return;
+    }
+    if (!passportNumber || passportNumber.length > 40) {
+      showBanner(`Complete el pasaporte del ${i === 0 ? 'titular' : `turista ${i + 1}`}.`);
+      return;
+    }
+    if (phone.length > 40) {
+      showBanner(`Teléfono inválido para ${name}.`);
+      return;
+    }
+    const key = passportNumber.toUpperCase();
+    if (seenPassports.has(key)) {
+      showBanner(`Pasaporte duplicado en la reserva: ${passportNumber}.`);
+      return;
+    }
+    seenPassports.add(key);
+    tourists.push({ name, passportNumber, ...(phone ? { phone } : {}) });
+  }
+
+  try {
+    const res = await apiRequest('/reservas/registros', {
+      method: 'POST',
+      body: JSON.stringify({
+        tourId,
+        tourType,
+        schedule,
+        shift,
+        hotel,
+        meetingPoint: meetingPoint || undefined,
+        tourists
+      })
+    });
+    showBanner(`Reserva ${res.reservation.id} guardada con ${res.tourists.length} turista(s).`);
+    resetRegistrationForm();
+    await refreshState(true);
+  } catch (err) {
+    showBanner(err.message);
+  }
+}
+
+function renderRegistrosView(data) {
+  const tourSelect = document.getElementById('reg-tour-select');
+  if (tourSelect && Array.isArray(data.availableTours)) {
+    const prev = tourSelect.value;
+    tourSelect.innerHTML = data.availableTours
+      .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.groupLabel || t.name)} — ${escapeHtml(t.tourName || t.name)}</option>`)
+      .join('');
+    if (prev && data.availableTours.some((t) => t.id === prev)) {
+      tourSelect.value = prev;
+    } else if (data.tour?.id) {
+      tourSelect.value = data.tour.id;
+    }
+  }
+
+  const reservations = Array.isArray(data.reservations) ? data.reservations : [];
+  const tourists = Array.isArray(data.tourists) ? data.tourists : [];
+  const incidents = Array.isArray(data.incidents) ? data.incidents : [];
+
+  const countResEl = document.getElementById('reg-count-reservations');
+  const countTouEl = document.getElementById('reg-count-tourists');
+  const countIncEl = document.getElementById('reg-count-incidents');
+  if (countResEl) countResEl.textContent = String(reservations.length);
+  if (countTouEl) countTouEl.textContent = String(tourists.length);
+  if (countIncEl) countIncEl.textContent = String(incidents.length);
+
+  const resTbody = document.getElementById('reg-reservations-tbody');
+  if (resTbody) {
+    if (!reservations.length) {
+      resTbody.innerHTML = `<tr><td colspan="9" class="muted-small">No hay reservas registradas para este grupo.</td></tr>`;
+    } else {
+      resTbody.innerHTML = reservations
+        .map((r) => {
+          const touristCount = tourists.filter((t) => t.reservationId === r.id).length;
+          const shiftLabel = r.shift === 'M' ? 'Mañana (M)' : r.shift === 'T' ? 'Tarde (T)' : (r.shift || '—');
+          return `
+            <tr>
+              <td><strong>${escapeHtml(r.id)}</strong></td>
+              <td>${escapeHtml(r.tourType)}</td>
+              <td>${escapeHtml(r.schedule || '—')}</td>
+              <td>${escapeHtml(shiftLabel)}</td>
+              <td>${escapeHtml(r.hotel || '—')}</td>
+              <td>${escapeHtml(r.meetingPoint || 'Sin definir')}</td>
+              <td>${touristCount}</td>
+              <td>${escapeHtml(r.status || 'activa')}</td>
+              <td>${escapeHtml(formatTime(r.createdAt))}</td>
+            </tr>`;
+        })
+        .join('');
+    }
+  }
+
+  const touTbody = document.getElementById('reg-tourists-tbody');
+  if (touTbody) {
+    if (!tourists.length) {
+      touTbody.innerHTML = `<tr><td colspan="9" class="muted-small">No hay turistas registrados en este grupo.</td></tr>`;
+    } else {
+      touTbody.innerHTML = tourists
+        .map((t) => {
+          const shiftLabel = t.shift === 'M' ? 'Mañana (M)' : t.shift === 'T' ? 'Tarde (T)' : '—';
+          return `
+            <tr>
+              <td><strong>${escapeHtml(t.name)}</strong> <span class="muted-small">(${escapeHtml(t.id)})</span></td>
+              <td>${escapeHtml(t.passportNumber || '—')}</td>
+              <td>${escapeHtml(t.reservationId || 'Sin reserva')}</td>
+              <td>${t.isLead ? 'Titular' : 'Acompañante'}</td>
+              <td>${escapeHtml(t.phone || '—')}</td>
+              <td>${escapeHtml(t.tourType || data.tour?.tourName || '—')}</td>
+              <td>${escapeHtml(shiftLabel)}</td>
+              <td>${escapeHtml(t.hotel || '—')}</td>
+              <td>${escapeHtml(t.meetingPoint || '—')}</td>
+            </tr>`;
+        })
+        .join('');
+    }
+  }
+
+  const incList = document.getElementById('reg-incidents-list');
+  if (incList) {
+    if (!incidents.length) {
+      incList.innerHTML = `<p class="muted-small">No hay incidencias registradas en este grupo.</p>`;
+    } else {
+      incList.innerHTML = incidents
+        .map((inc) => {
+          const stepsHtml = (inc.steps || [])
+            .map((s) => `<li><strong>${escapeHtml(formatTime(s.at))}</strong> — ${escapeHtml(s.label)}${s.note ? ` (${escapeHtml(s.note)})` : ''}</li>`)
+            .join('');
+          return `
+            <div class="item-card">
+              <div class="item-card-top">
+                <strong>${escapeHtml(inc.id)} · ${escapeHtml(inc.touristName)}</strong>
+                <span class="status-pill ${inc.status === 'reincorporado' ? 'status-active' : inc.status === 'escalada_reservas' ? 'status-danger' : 'status-warning'}">${escapeHtml(inc.status)}</span>
+              </div>
+              <div class="meta-lines">
+                <span>Paso actual: <strong>${escapeHtml(inc.currentStep || '—')}</strong></span>
+                <span>Creada: <strong>${escapeHtml(formatTime(inc.createdAt))}</strong> · Actualizada: <strong>${escapeHtml(formatTime(inc.updatedAt))}</strong>${inc.reincorporatedAt ? ` · Reincorporación: <strong>${escapeHtml(formatTime(inc.reincorporatedAt))}</strong>` : ''}</span>
+                ${inc.notes ? `<span>Notas: ${escapeHtml(inc.notes)}</span>` : ''}
+              </div>
+              ${stepsHtml ? `<ul class="reg-incident-steps">${stepsHtml}</ul>` : ''}
+            </div>`;
+        })
+        .join('');
+    }
+  }
 }
 
 // ============================================================
@@ -1654,6 +1920,20 @@ function bindEvents() {
     }
   });
 
+  document.getElementById('btn-add-reg-tourist')?.addEventListener('click', () => addRegTouristRow());
+  document.getElementById('btn-save-registration')?.addEventListener('click', saveRegistration);
+  document.getElementById('btn-reset-registration')?.addEventListener('click', () => resetRegistrationForm());
+  document.getElementById('reg-tourists-list')?.addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-remove-reg-tourist]');
+    if (!removeBtn) return;
+    const list = document.getElementById('reg-tourists-list');
+    if (!list) return;
+    const rows = list.querySelectorAll('.reg-tourist-row');
+    if (rows.length <= 1) return;
+    removeBtn.closest('.reg-tourist-row')?.remove();
+    updateRegTouristLabels();
+  });
+
   window.addEventListener('online', async () => {
     updateNetworkUI();
     await refreshState(true);
@@ -1778,6 +2058,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
   }
   updateReservasTimeModeUI();
+  if (document.getElementById('reg-tourists-list')?.children.length === 0) {
+    addRegTouristRow();
+  }
   updateNetworkUI();
   refreshState(true);
   startTickers();
