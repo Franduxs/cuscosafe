@@ -258,4 +258,24 @@ sequenceDiagram
     UI->>API: GET /api/state para refrescar la vista
 ```
 
+### Autoregistro público desde la vista Turista
+
+```mermaid
+sequenceDiagram
+    actor T as Turista
+    participant UI as Vista Turista / modal compartido
+    participant API as POST /api/public/reservas/registros
+    participant DB as SQLite
+    T->>UI: Completa titular y acompañantes (1 a 20)
+    UI->>API: Envía reserva sin token de operador
+    API->>API: Valida tour, horario, turno, alojamiento y pasaportes únicos
+    API->>API: Limita 5 solicitudes/minuto y 30/hora por cliente
+    API->>DB: Guarda reserva (created_by=autoregistro) y turistas
+    DB-->>API: Confirma transacción
+    API-->>UI: Devuelve reserva y turistas creados (201)
+    UI->>UI: Selecciona el titular y refresca su ficha
+    Note over UI,API: GET /api/state de Turista solo entrega pasaporte enmascarado (•••• + últimos 4); no incluye reservas ni incidencias
+    Note over API: Al exceder límites responde 429 con Retry-After
+```
+
 `shift` (`M`/`T`) representa mañana/tarde y es independiente de `tour_id` (`grupo-a`/`grupo-b`). Las tablas de registros presentan reservas, turistas e incidencias del tour seleccionado; el rol Reservas conserva el aislamiento de coordenadas.

@@ -572,4 +572,46 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(state.body.tour.groupLabel, 'Grupo A');
     assert.equal(typeof state.body.tour.checkpoints, 'object');
   });
+
+  it('12. Autoregistro público, límites, validación y pasaporte enmascarado para Turista', async () => {
+    const payload = {
+      tourId: 'grupo-a', tourType: 'City Tour VR', schedule: '08:30', shift: 'M', hotel: 'Hotel Cusco',
+      tourists: [{ name: 'Titular Público', passportNumber: 'PUBLIC9876' }, { name: 'Acompañante Público', passportNumber: 'PUBLIC9877' }]
+    };
+    const created = await requestJson(`${ctx.baseUrl}/api/public/reservas/registros`, { method: 'POST', body: JSON.stringify(payload) });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.tourists.length, 2);
+    assert.equal(created.body.reservation.createdBy, 'autoregistro');
+
+    const badSchedule = await requestJson(`${ctx.baseUrl}/api/public/reservas/registros`, {
+      method: 'POST', body: JSON.stringify({ ...payload, schedule: '25:61' })
+    });
+    assert.equal(badSchedule.status, 400);
+    const duplicatePassport = await requestJson(`${ctx.baseUrl}/api/public/reservas/registros`, {
+      method: 'POST', body: JSON.stringify({ ...payload, tourists: [
+        { name: 'Uno', passportNumber: 'DUP123' }, { name: 'Dos', passportNumber: 'dup123' }
+      ] })
+    });
+    assert.equal(duplicatePassport.status, 400);
+
+    const noTokenRecords = await requestJson(`${ctx.baseUrl}/api/reservas/registros`);
+    assert.equal(noTokenRecords.status, 401);
+    const touristState = await requestJson(`${ctx.baseUrl}/api/state?role=tourist&touristId=${encodeURIComponent(created.body.tourists[0].id)}`);
+    assert.equal(touristState.status, 200);
+    assert.ok(touristState.body.tourist.passportNumber.startsWith('••••'));
+    assert.ok(!JSON.stringify(touristState.body).includes('PUBLIC9876'));
+    assert.equal('reservations' in touristState.body, false);
+    assert.equal('incidents' in touristState.body, false);
+
+    const rateHeaders = { 'x-forwarded-for': '198.51.100.42' };
+    const request = () => requestJson(`${ctx.baseUrl}/api/public/reservas/registros`, {
+      method: 'POST', headers: rateHeaders, body: JSON.stringify(payload)
+    });
+    for (let i = 0; i < 5; i++) assert.equal((await request()).status, 201);
+    const limited = await fetch(`${ctx.baseUrl}/api/public/reservas/registros`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...rateHeaders }, body: JSON.stringify(payload)
+    });
+    assert.equal(limited.status, 429);
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  });
 });

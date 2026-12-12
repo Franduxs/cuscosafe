@@ -74,6 +74,8 @@ La base de datos se inicializa con `PRAGMA journal_mode = WAL;` y `PRAGMA foreig
   - Habilita o deshabilita el acceso excepcional para un tour.
 - `POST /api/reservas/registros`:
   - Registra una reserva para el grupo operativo elegido y de 1 a 20 turistas; el primero queda como titular (`is_lead`). Valida pasaportes únicos por reserva, horario `HH:mm` y turno `M` o `T`.
+- `POST /api/public/reservas/registros`:
+  - Permite el autoregistro de turistas sin autenticación con las mismas validaciones y respuesta `201`; `created_by` se fija a `autoregistro`. Limita por cliente a 5 solicitudes por minuto y 30 por hora en memoria, responde `429` con `Retry-After` y elimina ventanas expiradas.
 - `POST /api/reservas/registros/:id/tourists` y `GET /api/reservas/registros?tourId=<id>`:
   - Agrega acompañantes y consulta las reservas, turistas anidados e incidencias del grupo. Los turnos de mañana/tarde son independientes de los grupos `grupo-a`/`grupo-b`.
 
@@ -81,6 +83,8 @@ La base de datos se inicializa con `PRAGMA journal_mode = WAL;` y `PRAGMA foreig
 - El rol **Reservas** tiene acceso a horarios de complejos, incidentes de reserva y control de acceso excepcional.
 - No expone telemetría granular ni acciones operativas exclusivas del rol **Técnico** (como atención directa de alertas SOS en mapa de campo).
 - La vista de registros incluye datos de reserva y turistas, junto con incidencias; las coordenadas siguen ocultas salvo el acceso excepcional existente.
+- El estado público del rol Turista ofrece solo el catálogo básico de tours y la ficha activa; el pasaporte aparece enmascarado (`••••` o `••••` más los últimos cuatro caracteres), sin exponer colecciones de reservas ni incidencias.
+- Desde Turista el autoregistro abre un modal compartido con Reservas. Al guardar, la ficha selecciona al titular recién creado.
 
 ---
 

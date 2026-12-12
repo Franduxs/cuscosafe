@@ -737,6 +737,7 @@ function renderTouristSosStatus() {
 }
 
 function renderTouristView(data) {
+  populateRegistrationTours(data.availableTours);
   const select = document.getElementById('t-tourist-select');
   if (select && Array.isArray(data.selectableTourists)) {
     const prev = select.value;
@@ -1348,7 +1349,9 @@ async function saveRegistration() {
   }
 
   try {
-    const res = await apiRequest('/reservas/registros', {
+    const operatorAuth = getOperatorAuth();
+    const endpoint = operatorAuth?.token ? '/reservas/registros' : '/public/reservas/registros';
+    const res = await apiRequest(endpoint, {
       method: 'POST',
       body: JSON.stringify({
         tourId,
@@ -1362,6 +1365,13 @@ async function saveRegistration() {
     });
     showBanner(`Reserva ${res.reservation.id} guardada con ${res.tourists.length} turista(s).`);
     resetRegistrationForm();
+    closeModal('tourist-registration-modal');
+    markRegistrationDismissed();
+    if (appState.role === 'tourist' && res.tourists?.[0]?.id) {
+      appState.touristId = res.tourists[0].id;
+      const touristSelect = document.getElementById('t-tourist-select');
+      if (touristSelect) touristSelect.value = appState.touristId;
+    }
     await refreshState(true);
   } catch (err) {
     showBanner(err.message);
@@ -1369,18 +1379,7 @@ async function saveRegistration() {
 }
 
 function renderRegistrosView(data) {
-  const tourSelect = document.getElementById('reg-tour-select');
-  if (tourSelect && Array.isArray(data.availableTours)) {
-    const prev = tourSelect.value;
-    tourSelect.innerHTML = data.availableTours
-      .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.groupLabel || t.name)} — ${escapeHtml(t.tourName || t.name)}</option>`)
-      .join('');
-    if (prev && data.availableTours.some((t) => t.id === prev)) {
-      tourSelect.value = prev;
-    } else if (data.tour?.id) {
-      tourSelect.value = data.tour.id;
-    }
-  }
+  populateRegistrationTours(data.availableTours, data.tour?.id);
 
   const reservations = Array.isArray(data.reservations) ? data.reservations : [];
   const tourists = Array.isArray(data.tourists) ? data.tourists : [];
@@ -1511,10 +1510,31 @@ function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
   modal.classList.add('modal-hidden');
+  if (modalId === 'tourist-registration-modal') markRegistrationDismissed();
   if (appState.activeModalTrigger && document.body.contains(appState.activeModalTrigger)) {
     appState.activeModalTrigger.focus();
   }
   appState.activeModalTrigger = null;
+}
+
+function populateRegistrationTours(tours, preferredTourId) {
+  const select = document.getElementById('reg-tour-select');
+  if (!select || !Array.isArray(tours)) return;
+  const previous = select.value;
+  select.innerHTML = tours.map((tour) =>
+    `<option value="${escapeHtml(tour.id)}">${escapeHtml(tour.groupLabel || tour.name)} — ${escapeHtml(tour.tourName || tour.name)}</option>`
+  ).join('');
+  if (previous && tours.some((tour) => tour.id === previous)) select.value = previous;
+  else if (preferredTourId && tours.some((tour) => tour.id === preferredTourId)) select.value = preferredTourId;
+  else if (appState.role === 'tourist' && appState.serverState?.tour?.id && tours.some((tour) => tour.id === appState.serverState.tour.id)) select.value = appState.serverState.tour.id;
+}
+
+function markRegistrationDismissed() {
+  try { sessionStorage.setItem('cuscosafe-registration-dismissed', '1'); } catch { /* almacenamiento no disponible */ }
+}
+
+function wasRegistrationDismissed() {
+  try { return sessionStorage.getItem('cuscosafe-registration-dismissed') === '1'; } catch { return true; }
 }
 
 function updateReservasTimeModeUI() {
@@ -1650,6 +1670,13 @@ function bindEvents() {
   });
   document.getElementById('btn-close-conn')?.addEventListener('click', () => {
     closeModal('connectivity-modal');
+  });
+
+  ['btn-open-registration-tourist', 'btn-open-registration-reservas'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => openModal('tourist-registration-modal'));
+  });
+  ['btn-close-registration-x', 'btn-cancel-registration'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => closeModal('tourist-registration-modal'));
   });
 
   document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
@@ -2063,6 +2090,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   updateNetworkUI();
   refreshState(true);
+  if (appState.role === 'tourist' && !wasRegistrationDismissed()) openModal('tourist-registration-modal');
   startTickers();
 });
 
