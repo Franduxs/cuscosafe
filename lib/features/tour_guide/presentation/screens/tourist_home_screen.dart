@@ -41,7 +41,7 @@ class _TouristRegistrationSheet extends StatefulWidget {
   final String initialTourId;
   final CuscosafeApiClient apiClient;
   final Future<void> Function(Map<String, dynamic>) onSaved;
-  const _TouristRegistrationSheet({super.key, required this.availableTours, required this.initialTourId, required this.apiClient, required this.onSaved});
+  const _TouristRegistrationSheet({required this.availableTours, required this.initialTourId, required this.apiClient, required this.onSaved});
   @override
   State<_TouristRegistrationSheet> createState() => _TouristRegistrationSheetState();
 }
