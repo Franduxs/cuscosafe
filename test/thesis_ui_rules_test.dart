@@ -59,6 +59,14 @@ class _FakeBackend {
                 'id': touristId,
                 'tourId': 'grupo-a',
                 'name': 'Mateo Paredes',
+                'reservationId': null,
+                'passportNumber': null,
+                'tourType': null,
+                'schedule': null,
+                'shift': null,
+                'hotel': null,
+                'meetingPoint': null,
+                'isLead': false,
                 'consentAuthorized': consentAuthorized,
                 'lastLocation': consentAuthorized
                     ? <String, dynamic>{
@@ -77,6 +85,13 @@ class _FakeBackend {
                 'currentPointName': 'Sacsayhuamán',
               },
               'sosAlerts': <Map<String, dynamic>>[],
+              'selectableTourists': <Map<String, dynamic>>[
+                <String, dynamic>{'id': 'T-A1', 'name': 'Mateo Paredes', 'tourId': 'grupo-a', 'isLead': true},
+              ],
+              'availableTours': <Map<String, dynamic>>[
+                <String, dynamic>{'id': 'grupo-a', 'name': 'City Tour VR · Grupo A', 'groupLabel': 'Grupo A'},
+                <String, dynamic>{'id': 'grupo-b', 'name': 'City Tour VR · Grupo B', 'groupLabel': 'Grupo B'},
+              ],
             };
           }
 
@@ -222,6 +237,10 @@ class _FakeBackend {
           };
         }
 
+        if (method == 'POST' && uri.path.endsWith('/public/reservas/registros')) {
+          return <String, dynamic>{'ok': true, 'reservation': <String, dynamic>{'id': 'R-001'}, 'tourists': <Map<String, dynamic>>[]};
+        }
+
         if (method == 'POST' && uri.path.contains('/attend')) {
           sosStatus = 'atendida';
           sosAttendedBy = body?['technicianName']?.toString() ?? 'Técnico';
@@ -359,6 +378,33 @@ void main() {
         expect(find.text('Acceso de Operador'), findsOneWidget);
       },
     );
+
+    testWidgets('abre registro público y valida campos obligatorios', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() { tester.view.resetPhysicalSize(); tester.view.resetDevicePixelRatio(); });
+      final fakeBackend = _FakeBackend();
+      final apiClient = fakeBackend.createClient();
+      final trackingService = LocationTrackingService(positionResolver: () async => null);
+      final syncDispatcher = SyncDispatcher(apiClient: apiClient, enableConnectivityListener: false);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<LocationTrackingService>.value(value: trackingService),
+          ChangeNotifierProvider<SyncDispatcher>.value(value: syncDispatcher),
+        ],
+        child: MaterialApp(home: TouristHomeScreen(apiClient: apiClient, showMapTiles: false)),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Registrar turista(s)'), findsOneWidget);
+      await tester.tap(find.text('Registrar turista(s)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hotel o alojamiento'), findsOneWidget);
+      await tester.ensureVisible(find.text('Guardar reserva'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Guardar reserva'));
+      await tester.pumpAndSettle();
+      expect(find.text('Campo obligatorio'), findsWidgets);
+    });
 
     testWidgets(
       'sincroniza consentimiento, captura punto de prueba y muestra medios alternativos',

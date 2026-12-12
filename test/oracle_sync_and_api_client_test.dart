@@ -5,6 +5,27 @@ import 'package:cuscosafe/core/widgets/oracle_sync_banner.dart';
 
 void main() {
   group('CuscosafeApiClient - Oracle API & Store-and-Forward', () {
+    test('registerPublicReservation publica JSON y omite valores opcionales vacíos', () async {
+      String? method;
+      Uri? uri;
+      Map<String, dynamic>? body;
+      final client = CuscosafeApiClient(handler: (m, u, b) async {
+        method = m; uri = u; body = b;
+        return <String, dynamic>{'ok': true};
+      });
+      await client.registerPublicReservation(
+        tourId: 'grupo-a', tourType: 'City Tour', schedule: '08:30', shift: 'M', hotel: 'Hotel Cusco',
+        meetingPoint: ' ', tourists: <Map<String, dynamic>>[
+          <String, dynamic>{'name': 'Ana', 'passportNumber': 'P1', 'phone': ''},
+        ],
+      );
+      expect(method, 'POST');
+      expect(uri!.path, '/cuscosafe/api/public/reservas/registros');
+      expect(body, <String, dynamic>{
+        'tourId': 'grupo-a', 'tourType': 'City Tour', 'schedule': '08:30', 'shift': 'M', 'hotel': 'Hotel Cusco',
+        'tourists': <Map<String, dynamic>>[<String, dynamic>{'name': 'Ana', 'passportNumber': 'P1'}],
+      });
+    });
     test('Usa https://franduxs-bot.xyz/cuscosafe/api como baseUrl por defecto', () {
       final client = CuscosafeApiClient();
       expect(client.baseUrl, 'https://franduxs-bot.xyz/cuscosafe/api');

@@ -19,12 +19,126 @@ class _TouristRosterOption {
   final String id;
   final String tourId;
   final String name;
+  final bool isLead;
 
   const _TouristRosterOption({
     required this.id,
     required this.tourId,
     required this.name,
+    this.isLead = false,
   });
+}
+
+class _RegistrationPersonControllers {
+  final TextEditingController name = TextEditingController();
+  final TextEditingController passport = TextEditingController();
+  final TextEditingController phone = TextEditingController();
+  void dispose() { name.dispose(); passport.dispose(); phone.dispose(); }
+}
+
+class _TouristRegistrationSheet extends StatefulWidget {
+  final List<Map<String, dynamic>> availableTours;
+  final String initialTourId;
+  final CuscosafeApiClient apiClient;
+  final Future<void> Function(Map<String, dynamic>) onSaved;
+  const _TouristRegistrationSheet({super.key, required this.availableTours, required this.initialTourId, required this.apiClient, required this.onSaved});
+  @override
+  State<_TouristRegistrationSheet> createState() => _TouristRegistrationSheetState();
+}
+
+class _TouristRegistrationSheetState extends State<_TouristRegistrationSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _tourType = TextEditingController();
+  final _schedule = TextEditingController();
+  final _hotel = TextEditingController();
+  final _meetingPoint = TextEditingController();
+  final List<_RegistrationPersonControllers> _people = <_RegistrationPersonControllers>[
+    _RegistrationPersonControllers(),
+  ];
+  late String _tourId = widget.initialTourId;
+  String _shift = 'M';
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _tourType.dispose(); _schedule.dispose(); _hotel.dispose(); _meetingPoint.dispose();
+    for (final person in _people) { person.dispose(); }
+    super.dispose();
+  }
+
+  String? _required(String? value) => value == null || value.trim().isEmpty ? 'Campo obligatorio' : null;
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final Set<String> passports = <String>{};
+    for (final person in _people) {
+      final String passport = person.passport.text.trim().toLowerCase();
+      if (!passports.add(passport)) {
+        setState(() => _error = 'Hay pasaportes duplicados en la reserva.');
+        return;
+      }
+    }
+    setState(() { _sending = true; _error = null; });
+    try {
+      final Map<String, dynamic> result = await widget.apiClient.registerPublicReservation(
+        tourId: _tourId, tourType: _tourType.text.trim(), schedule: _schedule.text.trim(),
+        shift: _shift, hotel: _hotel.text.trim(), meetingPoint: _meetingPoint.text.trim(),
+        tourists: _people.map((person) => <String, dynamic>{
+          'name': person.name.text.trim(), 'passportNumber': person.passport.text.trim(),
+          if (person.phone.text.trim().isNotEmpty) 'phone': person.phone.text.trim(),
+        }).toList(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      await widget.onSaved(result);
+    } on CuscosafeApiException catch (error) {
+      if (mounted) setState(() { _error = error.message; _sending = false; });
+    } catch (_) {
+      if (mounted) setState(() { _error = 'No se pudo guardar la reserva. Inténtalo de nuevo.'; _sending = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double bottom = MediaQuery.of(context).viewInsets.bottom;
+    return SafeArea(child: Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, bottom + 16),
+      child: Form(key: _formKey, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Registrar turista(s)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(value: _tourId, isExpanded: true, decoration: const InputDecoration(labelText: 'Grupo operativo'),
+            items: widget.availableTours.map((tour) { final String id = tour['id']?.toString() ?? ''; return DropdownMenuItem(value: id, child: Text(tour['groupLabel']?.toString() ?? tour['name']?.toString() ?? id, overflow: TextOverflow.ellipsis)); }).toList(),
+            onChanged: _sending ? null : (value) { if (value != null) setState(() => _tourId = value); }),
+          _field(_tourType, 'Tipo de tour', max: 120, validator: _required),
+          _field(_schedule, 'Horario', hint: 'HH:mm', validator: (value) => value == null || !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(value.trim()) ? 'Usa el formato HH:mm' : null),
+          DropdownButtonFormField<String>(value: _shift, decoration: const InputDecoration(labelText: 'Turno'), items: const [DropdownMenuItem(value: 'M', child: Text('Mañana')), DropdownMenuItem(value: 'T', child: Text('Tarde'))], onChanged: _sending ? null : (value) { if (value != null) setState(() => _shift = value); }),
+          _field(_hotel, 'Hotel o alojamiento', max: 160, validator: _required),
+          _field(_meetingPoint, 'Punto de encuentro', max: 160),
+          const SizedBox(height: 8),
+          ..._people.asMap().entries.map((entry) {
+            final int index = entry.key; final person = entry.value;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [Expanded(child: Text(index == 0 ? 'Titular' : 'Turista ${index + 1}', style: const TextStyle(fontWeight: FontWeight.bold))), IconButton(tooltip: 'Quitar turista', onPressed: _sending || _people.length == 1 ? null : () => setState(() { _people.removeAt(index).dispose(); }), icon: const Icon(Icons.remove_circle_outline))]),
+              _field(person.name, 'Nombre', max: 120, validator: _required),
+              _field(person.passport, 'Pasaporte', max: 40, validator: _required),
+              _field(person.phone, 'Teléfono', max: 40),
+            ]);
+          }),
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _sending || _people.length >= 20 ? null : () => setState(() => _people.add(_RegistrationPersonControllers())), icon: const Icon(Icons.person_add_alt_1), label: const Text('Agregar persona'))),
+          if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_error!, style: const TextStyle(color: AppColors.sosEmergency))),
+          SizedBox(width: double.infinity, child: FilledButton(onPressed: _sending ? null : _save, child: Text(_sending ? 'Guardando…' : 'Guardar reserva'))),
+        ],
+      ))),
+    ));
+  }
+
+  Widget _field(TextEditingController controller, String label, {int? max, String? hint, String? Function(String?)? validator}) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: TextFormField(controller: controller, maxLength: max, validator: validator, decoration: InputDecoration(labelText: label, hintText: hint, counterText: '')),
+  );
 }
 
 class TouristHomeScreen extends StatefulWidget {
@@ -67,6 +181,20 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
     _TouristRosterOption(id: 'T-B2', tourId: 'grupo-b', name: 'Valeria Vega'),
   ];
 
+  late List<_TouristRosterOption> _roster;
+  List<Map<String, dynamic>> _availableTours = <Map<String, dynamic>>[
+    <String, dynamic>{'id': 'grupo-a', 'name': 'City Tour VR · Grupo A', 'groupLabel': 'Grupo A'},
+    <String, dynamic>{'id': 'grupo-b', 'name': 'City Tour VR · Grupo B', 'groupLabel': 'Grupo B'},
+  ];
+  String? _activeReservationId;
+  String? _activePassport;
+  String? _activeTourType;
+  String? _activeSchedule;
+  String? _activeShift;
+  String? _activeHotel;
+  String? _activeMeetingPoint;
+  bool _activeIsLead = false;
+
   final MapController _mapController = MapController();
 
   late String _selectedTouristId;
@@ -101,6 +229,7 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _roster = List<_TouristRosterOption>.of(_defaultRoster);
     _selectedTouristId = widget.userId;
     _selectedTourId = widget.tourId;
     _selectedTouristName = widget.touristName;
@@ -160,6 +289,31 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
           ? Map<String, dynamic>.from(serverData['tourist'] as Map)
           : <String, dynamic>{};
 
+      final List<dynamic> selectable = serverData['selectableTourists'] is List
+          ? serverData['selectableTourists'] as List<dynamic>
+          : const <dynamic>[];
+      final List<dynamic> tours = serverData['availableTours'] is List
+          ? serverData['availableTours'] as List<dynamic>
+          : const <dynamic>[];
+      for (final dynamic raw in selectable) {
+        if (raw is! Map) continue;
+        final Map<String, dynamic> item = Map<String, dynamic>.from(raw);
+        final String id = item['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        final int existing = _roster.indexWhere((option) => option.id == id);
+        final _TouristRosterOption option = _TouristRosterOption(
+          id: id,
+          name: item['name']?.toString() ?? id,
+          tourId: item['tourId']?.toString() ?? 'grupo-a',
+          isLead: item['isLead'] == true,
+        );
+        if (existing < 0) {
+          _roster.add(option);
+        } else {
+          _roster[existing] = option;
+        }
+      }
+
       final bool serverConsent = touristMap['consentAuthorized'] == true;
       final String serverTourStatus =
           tourMap['status']?.toString() ?? _tourStatus;
@@ -207,6 +361,20 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
 
       if (!mounted) return;
       setState(() {
+        if (tours.isNotEmpty) {
+          _availableTours = tours
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+        }
+        _activeReservationId = touristMap['reservationId']?.toString();
+        _activePassport = touristMap['passportNumber']?.toString();
+        _activeTourType = touristMap['tourType']?.toString();
+        _activeSchedule = touristMap['schedule']?.toString();
+        _activeShift = touristMap['shift']?.toString();
+        _activeHotel = touristMap['hotel']?.toString();
+        _activeMeetingPoint = touristMap['meetingPoint']?.toString();
+        _activeIsLead = touristMap['isLead'] == true;
         _tourName = tourMap['name']?.toString() ?? _tourName;
         _tourStatus = serverTourStatus;
         _currentPointName =
@@ -312,9 +480,9 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
 
   Future<void> _onSelectTourist(String? newId) async {
     if (newId == null || newId == _selectedTouristId) return;
-    final _TouristRosterOption chosen = _defaultRoster.firstWhere(
+    final _TouristRosterOption chosen = _roster.firstWhere(
       (t) => t.id == newId,
-      orElse: () => _defaultRoster.first,
+      orElse: () => _roster.first,
     );
 
     final LocationTrackingService trackingService =
@@ -645,6 +813,8 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
           const SizedBox(height: 10),
           _buildTouristSelectorCard(isTourFinished),
           const SizedBox(height: 10),
+          _buildReservationCard(),
+          const SizedBox(height: 10),
           _buildAnomalyBanner(trackingService.lastAnomaly),
           const SizedBox(height: 10),
           _buildConsentAndFreshnessCard(
@@ -720,9 +890,9 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _defaultRoster.any((t) => t.id == _selectedTouristId)
+                  value: _roster.any((t) => t.id == _selectedTouristId)
                       ? _selectedTouristId
-                      : _defaultRoster.first.id,
+                      : _roster.first.id,
                   isExpanded: true,
                   isDense: true,
                   decoration: InputDecoration(
@@ -737,12 +907,12 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
                           const BorderSide(color: AppColors.borderLight, width: 1),
                     ),
                   ),
-                  items: _defaultRoster
+                  items: _roster
                       .map(
                         (t) => DropdownMenuItem<String>(
                           value: t.id,
                           child: Text(
-                            '${t.id} · ${t.name} (${t.tourId})',
+                            '${t.id} · ${t.name} (${t.tourId})${t.isLead ? ' · Titular' : ''}',
                             style: const TextStyle(fontSize: 12),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -785,7 +955,92 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
             '$_tourName · Punto actual: $_currentPointName',
             style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
           ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _openRegistrationSheet,
+              icon: const Icon(Icons.group_add),
+              label: const Text('Registrar turista(s)'),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildReservationCard() {
+    Widget row(String label, String? value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text('$label: ${value == null || value.isEmpty ? '—' : value}',
+              style: const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
+        );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Datos de la reserva del turista activo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        const SizedBox(height: 4),
+        row('Reserva', _activeReservationId ?? 'Sin reserva'),
+        row('Rol', _activeReservationId == null ? '—' : (_activeIsLead ? 'Titular' : 'Acompañante')),
+        row('Pasaporte', _activePassport),
+        row('Tipo de tour', _activeTourType),
+        row('Horario', _activeSchedule),
+        row('Turno', _activeShift == 'M' ? 'Mañana' : _activeShift == 'T' ? 'Tarde' : _activeShift),
+        row('Hotel', _activeHotel),
+        row('Punto de encuentro', _activeMeetingPoint),
+      ]),
+    );
+  }
+
+  Future<void> _openRegistrationSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _TouristRegistrationSheet(
+        availableTours: _availableTours,
+        initialTourId: _availableTours.any((tour) => tour['id']?.toString() == _selectedTourId)
+            ? _selectedTourId
+            : (_availableTours.isEmpty ? '' : _availableTours.first['id']?.toString() ?? ''),
+        apiClient: _apiClient,
+        onSaved: (Map<String, dynamic> response) async {
+          final dynamic reservation = response['reservation'];
+          final dynamic tourists = response['tourists'];
+          final List<dynamic> created = tourists is List ? tourists : const <dynamic>[];
+          if (created.isNotEmpty && created.first is Map) {
+            final Map<String, dynamic> lead = Map<String, dynamic>.from(created.first as Map);
+            final String id = lead['id']?.toString() ?? '';
+            if (id.isNotEmpty) {
+              setState(() {
+                final int index = _roster.indexWhere((entry) => entry.id == id);
+                final _TouristRosterOption option = _TouristRosterOption(
+                  id: id,
+                  name: lead['name']?.toString() ?? id,
+                  tourId: lead['tourId']?.toString() ?? _selectedTourId,
+                  isLead: true,
+                );
+                if (index < 0) { _roster.add(option); } else { _roster[index] = option; }
+                _selectedTouristId = id;
+                _selectedTourId = option.tourId;
+                _selectedTouristName = option.name;
+              });
+            }
+          }
+          final String reservationId = reservation is Map
+              ? (reservation['id']?.toString() ?? '—')
+              : '—';
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('Reserva $reservationId guardada con ${created.length} turista(s)'),
+            ));
+          }
+          await _loadTouristState();
+        },
       ),
     );
   }

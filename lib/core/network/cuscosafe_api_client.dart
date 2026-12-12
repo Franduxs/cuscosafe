@@ -344,6 +344,39 @@ class CuscosafeApiClient {
     );
   }
 
+  /// POST /public/reservas/registros
+  Future<Map<String, dynamic>> registerPublicReservation({
+    required String tourId,
+    required String tourType,
+    required String schedule,
+    required String shift,
+    required String hotel,
+    String? meetingPoint,
+    required List<Map<String, dynamic>> tourists,
+  }) {
+    return _request(
+      'POST',
+      '/public/reservas/registros',
+      body: <String, dynamic>{
+        'tourId': tourId,
+        'tourType': tourType,
+        'schedule': schedule,
+        'shift': shift,
+        'hotel': hotel,
+        if (meetingPoint != null && meetingPoint.trim().isNotEmpty)
+          'meetingPoint': meetingPoint.trim(),
+        'tourists': tourists.map((tourist) {
+          final Map<String, dynamic> payload = Map<String, dynamic>.from(tourist);
+          final dynamic phone = payload['phone'];
+          if (phone == null || phone.toString().trim().isEmpty) {
+            payload.remove('phone');
+          }
+          return payload;
+        }).toList(),
+      },
+    );
+  }
+
   /// Consulta el último release APK en GitHub Releases.
   Future<ApkReleaseInfo> checkLatestApkRelease() async {
     final Uri uri = Uri.parse(
