@@ -21,6 +21,16 @@ class TourCoordinates {
   // Sede Central de YUYARIY (Av. El Sol)
   static const LatLng yuyariyOffice = LatLng(-13.5186, -71.9772);
 
+  // Punto de recojo oficial previo al circuito (no altera los 8 complejos oficiales)
+  static const LatLng plazaRegocijo = LatLng(-13.5169, -71.9799);
+  static const String plazaRegocijoLabel = 'Plaza Regocijo (Recojo)';
+  static const TourComplex plazaRegocijoPoint = TourComplex(
+    id: 'plaza_regocijo',
+    name: plazaRegocijoLabel,
+    subtitle: 'Punto de recojo',
+    coordinates: plazaRegocijo,
+  );
+
   // 8 Complejos Oficiales de la Tesis
   static const LatLng qenqo = LatLng(-13.5091, -71.9708);
   static const LatLng tambomachay = LatLng(-13.4803, -71.9672);

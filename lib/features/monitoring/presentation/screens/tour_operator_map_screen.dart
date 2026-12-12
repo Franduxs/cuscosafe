@@ -67,13 +67,17 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
   late List<TouristLiveStatus> _tourists;
   List<RemoteSosAlert> _sosAlerts = const <RemoteSosAlert>[];
   List<SeparationIncident> _incidents = const <SeparationIncident>[];
+  List<Map<String, dynamic>> _authLogs = const <Map<String, dynamic>>[];
 
   @override
   void initState() {
     super.initState();
     _selectedTourId = widget.tourId;
     _datasource = widget.remoteDatasource ??
-        OperatorRemoteDatasource(apiClient: widget.apiClient);
+        OperatorRemoteDatasource(
+          apiClient: widget.apiClient ??
+              CuscosafeApiClient(authToken: widget.authToken),
+        );
     _tourists = _buildFallbackTourists(_selectedTourId);
     if (_tourists.isNotEmpty) {
       _selectedIncidentTouristId = _tourists.first.userId;
@@ -174,14 +178,26 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
       final TechnicianRemoteState state =
           await _datasource.fetchTechnicianState(_selectedTourId);
       Map<String, dynamic>? metrics;
+      List<Map<String, dynamic>> authLogs = const <Map<String, dynamic>>[];
       try {
         final CuscosafeApiClient metricsClient =
             widget.apiClient ?? CuscosafeApiClient(authToken: widget.authToken);
         metrics = await metricsClient.fetchMetrics(
-          role: 'tecnico',
+          role: 'technician',
           tourId: _selectedTourId,
           authToken: widget.authToken,
         );
+        if (widget.authToken != null && widget.authToken!.isNotEmpty) {
+          final Map<String, dynamic> logsResp =
+              await metricsClient.fetchAuthLogs(authToken: widget.authToken);
+          final dynamic rawLogs = logsResp['logs'];
+          if (rawLogs is List) {
+            authLogs = rawLogs
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
+        }
       } catch (_) {
         metrics = null;
       }
@@ -189,6 +205,7 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
       setState(() {
         _usingLocalFallback = false;
         _oracleMetrics = metrics;
+        _authLogs = authLogs;
         _technicianName = state.technicianName;
         _guideName = state.guideName;
         _tourStatus = state.tourStatus;
@@ -434,6 +451,51 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           _buildTouristsListSection(isTourFinished),
           const SizedBox(height: 8),
           _buildSeparationIncidentsSection(),
+          if (_authLogs.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _buildAuthLogsSection(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAuthLogsSection() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Auditoría de Inicios de Sesión',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ..._authLogs.take(5).map((log) {
+            final String user = log['username']?.toString() ?? 'operador';
+            final String role = log['role']?.toString() ?? '';
+            final String action = log['action']?.toString() ?? '';
+            final String created = log['createdAt']?.toString() ?? '';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '• $user ($role) · $action · $created',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            );
+          }),
         ],
       ),
     );

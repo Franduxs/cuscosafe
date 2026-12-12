@@ -97,11 +97,14 @@ class _ReservasScreenState extends State<ReservasScreen> {
 
   List<SeparationIncident> _incidents = const <SeparationIncident>[];
   List<TouristLiveStatus> _exceptionalTourists = const <TouristLiveStatus>[];
+  List<Map<String, dynamic>> _authLogs = const <Map<String, dynamic>>[];
+  List<String> _touristMessages = const <String>[];
 
   @override
   void initState() {
     super.initState();
-    _apiClient = widget.apiClient ?? CuscosafeApiClient();
+    _apiClient =
+        widget.apiClient ?? CuscosafeApiClient(authToken: widget.authToken);
     _schedules = _createEmptySchedules();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -226,8 +229,24 @@ class _ReservasScreenState extends State<ReservasScreen> {
         })
         .toList();
 
+    final List<String> parsedMessages = rawTourists
+        .whereType<Map>()
+        .where((raw) => (raw['lastMessage']?.toString().trim() ?? '').isNotEmpty)
+        .map((raw) => '${raw['name'] ?? 'Turista'}: "${raw['lastMessage']}"')
+        .toList();
+    final List<Map<String, dynamic>> parsedAuthLogs = data['authLogs'] is List
+        ? (data['authLogs'] as List<dynamic>)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : const <Map<String, dynamic>>[];
+
     setState(() {
       _usingLocalFallback = false;
+      _touristMessages = parsedMessages;
+      if (parsedAuthLogs.isNotEmpty) {
+        _authLogs = parsedAuthLogs;
+      }
       _apiClient
           .fetchMetrics(
             role: 'reservas',
@@ -552,6 +571,80 @@ class _ReservasScreenState extends State<ReservasScreen> {
           ...TourCoordinates.officialComplexes.map(
             (complex) => _buildComplexCard(complex, isTourFinished),
           ),
+          if (_touristMessages.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.cardWhite,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.borderLight, width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Mensajes recientes de pasajeros',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ..._touristMessages.map(
+                    (msg) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '• $msg',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (_authLogs.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.cardWhite,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.borderLight, width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Auditoría de Inicios de Sesión',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ..._authLogs.take(5).map(
+                    (log) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '• ${log['username'] ?? ''} (${log['role'] ?? ''}) · ${log['action'] ?? ''} · ${log['createdAt'] ?? ''}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

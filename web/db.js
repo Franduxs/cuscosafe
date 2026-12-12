@@ -39,7 +39,9 @@ export function openCuscoSafeDb(dbPath) {
       name TEXT NOT NULL,
       consent_authorized INTEGER NOT NULL DEFAULT 0,
       consent_updated_at TEXT,
-      last_location_json TEXT
+      last_location_json TEXT,
+      last_message TEXT,
+      last_message_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS locations_history (
@@ -51,7 +53,8 @@ export function openCuscoSafeDb(dbPath) {
       accuracy REAL,
       captured_at TEXT NOT NULL,
       received_at TEXT NOT NULL,
-      source TEXT
+      source TEXT,
+      message TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_locations_tour_id ON locations_history(tour_id);
@@ -100,10 +103,35 @@ export function openCuscoSafeDb(dbPath) {
       token TEXT PRIMARY KEY,
       username TEXT NOT NULL,
       role TEXT NOT NULL,
+      tour_id TEXT,
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS auth_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT,
+      role TEXT,
+      action TEXT NOT NULL,
+      ip TEXT,
+      user_agent TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_auth_audit_created ON auth_audit_logs(id DESC);
   `);
+
+  const ensureColumn = (table, column, typeSql) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${typeSql};`);
+    }
+  };
+
+  ensureColumn('tourists', 'last_message', 'TEXT');
+  ensureColumn('tourists', 'last_message_at', 'TEXT');
+  ensureColumn('locations_history', 'message', 'TEXT');
+  ensureColumn('operator_sessions', 'tour_id', 'TEXT');
 
   return db;
 }
@@ -144,7 +172,8 @@ export function loadStateFromDb(db) {
       accuracy: lr.accuracy ?? null,
       capturedAt: lr.captured_at,
       receivedAt: lr.received_at,
-      source: lr.source || undefined
+      source: lr.source || undefined,
+      message: lr.message || undefined
     });
   }
 
@@ -156,6 +185,8 @@ export function loadStateFromDb(db) {
     consentAuthorized: Boolean(tr.consent_authorized),
     consentUpdatedAt: tr.consent_updated_at || null,
     lastLocation: tr.last_location_json ? JSON.parse(tr.last_location_json) : null,
+    lastMessage: tr.last_message || null,
+    lastMessageAt: tr.last_message_at || null,
     locationHistory: historyByTourist.get(tr.id) || []
   }));
 
@@ -244,12 +275,12 @@ export function persistStateToDb(db, store) {
     }
 
     const insertTourist = db.prepare(`
-      INSERT INTO tourists (id, tour_id, name, consent_authorized, consent_updated_at, last_location_json)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO tourists (id, tour_id, name, consent_authorized, consent_updated_at, last_location_json, last_message, last_message_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const insertLocation = db.prepare(`
-      INSERT INTO locations_history (tourist_id, tour_id, lat, lng, accuracy, captured_at, received_at, source)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO locations_history (tourist_id, tour_id, lat, lng, accuracy, captured_at, received_at, source, message)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const t of store.tourists || []) {
@@ -259,7 +290,9 @@ export function persistStateToDb(db, store) {
         t.name,
         t.consentAuthorized ? 1 : 0,
         t.consentUpdatedAt || null,
-        t.lastLocation ? JSON.stringify(t.lastLocation) : null
+        t.lastLocation ? JSON.stringify(t.lastLocation) : null,
+        t.lastMessage || null,
+        t.lastMessageAt || null
       );
       for (const loc of t.locationHistory || []) {
         if (typeof loc.lat === 'number' && typeof loc.lng === 'number') {
@@ -271,7 +304,8 @@ export function persistStateToDb(db, store) {
             loc.accuracy ?? null,
             loc.capturedAt || loc.receivedAt || new Date().toISOString(),
             loc.receivedAt || loc.capturedAt || new Date().toISOString(),
-            loc.source || null
+            loc.source || null,
+            loc.message || null
           );
         }
       }
@@ -442,17 +476,17 @@ export function getMetricsFromDb(db, { tourId, role }) {
   };
 }
 
-export function createOperatorSession(db, { token, username, role, createdAt, expiresAt }) {
+export function createOperatorSession(db, { token, username, role, tourId = null, createdAt, expiresAt }) {
   if (!db) return;
   db.prepare(
-    'INSERT INTO operator_sessions (token, username, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'
-  ).run(token, username, role, createdAt, expiresAt);
+    'INSERT INTO operator_sessions (token, username, role, tour_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(token, username, role, tourId || null, createdAt, expiresAt);
 }
 
 export function getOperatorSession(db, token, nowIso) {
   if (!db || !token) return null;
   const row = db
-    .prepare('SELECT token, username, role, created_at, expires_at FROM operator_sessions WHERE token = ?')
+    .prepare('SELECT token, username, role, tour_id, created_at, expires_at FROM operator_sessions WHERE token = ?')
     .get(token);
   if (!row) return null;
   if (nowIso && row.expires_at <= nowIso) {
@@ -463,6 +497,7 @@ export function getOperatorSession(db, token, nowIso) {
     token: row.token,
     username: row.username,
     role: row.role,
+    tourId: row.tour_id || null,
     createdAt: row.created_at,
     expiresAt: row.expires_at
   };
@@ -471,4 +506,37 @@ export function getOperatorSession(db, token, nowIso) {
 export function deleteOperatorSession(db, token) {
   if (!db || !token) return;
   db.prepare('DELETE FROM operator_sessions WHERE token = ?').run(token);
+}
+
+export function insertAuthAuditLog(db, { username, role, action, ip, userAgent, createdAt }) {
+  if (!db) return;
+  db.prepare(
+    'INSERT INTO auth_audit_logs (username, role, action, ip, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(
+    username || null,
+    role || null,
+    action,
+    ip || null,
+    userAgent || null,
+    createdAt
+  );
+}
+
+export function getAuthAuditLogs(db, limit = 50) {
+  if (!db) return [];
+  const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+  return db
+    .prepare(
+      'SELECT id, username, role, action, ip, user_agent, created_at FROM auth_audit_logs ORDER BY id DESC LIMIT ?'
+    )
+    .all(safeLimit)
+    .map((row) => ({
+      id: row.id,
+      username: row.username || 'desconocido',
+      role: row.role || 'sin_rol',
+      action: row.action,
+      ip: row.ip || '',
+      userAgent: row.user_agent || '',
+      createdAt: row.created_at
+    }));
 }

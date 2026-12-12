@@ -143,6 +143,52 @@ void main() {
       );
       expect(info.sizeBytes, 24576000);
     });
+
+    test('sendTouristMessage y fetchAuthLogs envían payload y consultan auditoría',
+        () async {
+      String? lastMethod;
+      String? lastPath;
+      Map<String, dynamic>? lastBody;
+
+      final client = CuscosafeApiClient(
+        handler: (String method, Uri uri, Map<String, dynamic>? body) async {
+          lastMethod = method;
+          lastPath = uri.path;
+          lastBody = body;
+          if (uri.path.endsWith('/auth/logs')) {
+            return <String, dynamic>{
+              'logs': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'username': 'reservas',
+                  'role': 'reservas',
+                  'action': 'login_success',
+                },
+              ],
+            };
+          }
+          return <String, dynamic>{
+            'ok': true,
+            'lastMessage': body?['message'],
+          };
+        },
+      );
+
+      final msgRes = await client.sendTouristMessage(
+        touristId: 'T-A1',
+        message: 'No me ubico en Plaza Regocijo',
+        lat: -13.5169,
+        lng: -71.9799,
+      );
+      expect(lastMethod, 'POST');
+      expect(lastPath, '/cuscosafe/api/tourist/message');
+      expect(lastBody?['message'], 'No me ubico en Plaza Regocijo');
+      expect(msgRes['lastMessage'], 'No me ubico en Plaza Regocijo');
+
+      final logsRes = await client.fetchAuthLogs(limit: 10, authToken: 'tok');
+      expect(lastMethod, 'GET');
+      expect(lastPath, '/cuscosafe/api/auth/logs');
+      expect((logsRes['logs'] as List).length, 1);
+    });
   });
 
   group('OracleSyncBanner UI', () {

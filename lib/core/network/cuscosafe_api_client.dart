@@ -169,6 +169,42 @@ class CuscosafeApiClient {
     );
   }
 
+  /// GET /auth/logs
+  Future<Map<String, dynamic>> fetchAuthLogs({
+    int limit = 20,
+    String? authToken,
+  }) {
+    return _request(
+      'GET',
+      '/auth/logs',
+      queryParameters: <String, String>{'limit': limit.toString()},
+      authTokenOverride: authToken,
+    );
+  }
+
+  /// POST /tourist/message
+  Future<Map<String, dynamic>> sendTouristMessage({
+    required String touristId,
+    required String message,
+    double? lat,
+    double? lng,
+    int? accuracy,
+    String? capturedAt,
+  }) {
+    return _request(
+      'POST',
+      '/tourist/message',
+      body: <String, dynamic>{
+        'touristId': touristId,
+        'message': message,
+        if (lat != null) 'lat': lat,
+        if (lng != null) 'lng': lng,
+        if (accuracy != null) 'accuracy': accuracy,
+        if (capturedAt != null) 'capturedAt': capturedAt,
+      },
+    );
+  }
+
   /// GET /metrics?role=...&tourId=...
   Future<Map<String, dynamic>> fetchMetrics({
     String? role,

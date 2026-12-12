@@ -11,7 +11,9 @@ import {
   getMetricsFromDb,
   createOperatorSession,
   getOperatorSession,
-  deleteOperatorSession
+  deleteOperatorSession,
+  insertAuthAuditLog,
+  getAuthAuditLogs
 } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -21,8 +23,21 @@ const PORT = Number(process.env.PORT || 3060);
 const STALE_LOCATION_SECONDS = 120;
 const TECH_USER = process.env.CUSCOSAFE_TECH_USER || 'tecnico';
 const TECH_PASS = process.env.CUSCOSAFE_TECH_PASS || 'CuscoTech2026!';
+const TECH_A_USER = process.env.CUSCOSAFE_TECH_A_USER || 'tecnico-a';
+const TECH_A_PASS = process.env.CUSCOSAFE_TECH_A_PASS || 'CuscoTechA2026!';
+const TECH_B_USER = process.env.CUSCOSAFE_TECH_B_USER || 'tecnico-b';
+const TECH_B_PASS = process.env.CUSCOSAFE_TECH_B_PASS || 'CuscoTechB2026!';
 const RESERVAS_USER = process.env.CUSCOSAFE_RESERVAS_USER || 'reservas';
 const RESERVAS_PASS = process.env.CUSCOSAFE_RESERVAS_PASS || 'CuscoRes2026!';
+
+function getClientMeta(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  const ip = typeof fwd === 'string' && fwd.trim()
+    ? fwd.split(',')[0].trim().slice(0, 80)
+    : String(req.socket?.remoteAddress || '').slice(0, 80);
+  const userAgent = String(req.headers['user-agent'] || '').slice(0, 240);
+  return { ip, userAgent };
+}
 
 function extractBearerToken(req) {
   const raw = req.headers.authorization || req.headers.Authorization || '';
@@ -40,6 +55,15 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon'
+};
+
+export const PICKUP_POINT = {
+  id: 'plaza_regocijo',
+  order: 0,
+  name: 'Plaza Regocijo (Recojo)',
+  lat: -13.5169,
+  lng: -71.9799,
+  category: 'Punto de Recojo'
 };
 
 export const TOUR_POINTS = [
@@ -292,12 +316,14 @@ function enrichLocation(loc, nowMs) {
     accuracy: loc.accuracy,
     capturedAt: loc.capturedAt,
     receivedAt: loc.receivedAt,
+    ...(loc.message ? { message: loc.message } : {}),
     ageSeconds,
     isStale: ageSeconds !== null && ageSeconds > STALE_LOCATION_SECONDS
   };
 }
 
 function getPointName(pointId) {
+  if (pointId === PICKUP_POINT.id) return PICKUP_POINT.name;
   return TOUR_POINTS.find((p) => p.id === pointId)?.name || 'Sin registrar';
 }
 
@@ -323,6 +349,7 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
     return {
       role: 'tourist',
       serverTime,
+      pickupPoint: PICKUP_POINT,
       points: TOUR_POINTS,
       agencyOffice: AGENCY_OFFICE,
       selectableTourists: store.tourists
@@ -335,6 +362,8 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
         phone: activeTourist.phone,
         consentAuthorized: activeTourist.consentAuthorized,
         consentUpdatedAt: activeTourist.consentUpdatedAt,
+        lastMessage: activeTourist.lastMessage || null,
+        lastMessageAt: activeTourist.lastMessageAt || null,
         lastLocation: tourActive && activeTourist.consentAuthorized
           ? enrichLocation(activeTourist.lastLocation, nowMs)
           : null
@@ -388,6 +417,8 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
             : !t.consentAuthorized
               ? 'sin_consentimiento'
               : null,
+          lastMessage: t.lastMessage || null,
+          lastMessageAt: t.lastMessageAt || null,
           lastLocation: canShareLocation ? enrichLocation(t.lastLocation, nowMs) : null
         };
       });
@@ -395,6 +426,7 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
     return {
       role: 'technician',
       serverTime,
+      pickupPoint: PICKUP_POINT,
       points: TOUR_POINTS,
       agencyOffice: AGENCY_OFFICE,
       availableTours: Object.values(store.tours).map((t) => ({
@@ -434,7 +466,9 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
           id: t.id,
           tourId: t.tourId,
           name: t.name,
-          consentAuthorized: t.consentAuthorized
+          consentAuthorized: t.consentAuthorized,
+          lastMessage: t.lastMessage || null,
+          lastMessageAt: t.lastMessageAt || null
         };
         if (allowCoords && t.consentAuthorized) {
           return {
@@ -448,6 +482,7 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
     return {
       role: 'reservas',
       serverTime,
+      pickupPoint: PICKUP_POINT,
       points: TOUR_POINTS,
       agencyOffice: AGENCY_OFFICE,
       availableTours: Object.values(store.tours).map((t) => ({
@@ -560,33 +595,80 @@ export function createAppServer(options = {}) {
       const body = await parseJsonBody(req);
       const username = String(body.username || '').trim();
       const password = String(body.password || '');
+      const { ip, userAgent } = getClientMeta(req);
+      const now = getNow();
+      const createdAt = now.toISOString();
+
       let role = null;
+      let assignedTourId = null;
       if (username === TECH_USER && password === TECH_PASS) {
         role = 'technician';
+      } else if (username === TECH_A_USER && password === TECH_A_PASS) {
+        role = 'technician';
+        assignedTourId = 'grupo-a';
+      } else if (username === TECH_B_USER && password === TECH_B_PASS) {
+        role = 'technician';
+        assignedTourId = 'grupo-b';
       } else if (username === RESERVAS_USER && password === RESERVAS_PASS) {
         role = 'reservas';
       }
+
       if (!role) {
+        insertAuthAuditLog(db, {
+          username: username || 'vacio',
+          role: null,
+          action: 'login_failed',
+          ip,
+          userAgent,
+          createdAt
+        });
         return sendJson(res, 401, { error: 'Usuario o contraseña incorrectos.' });
       }
       const token = crypto.randomBytes(24).toString('hex');
-      const now = getNow();
-      const createdAt = now.toISOString();
       const expiresAt = new Date(now.getTime() + 12 * 60 * 60 * 1000).toISOString();
-      createOperatorSession(db, { token, username, role, createdAt, expiresAt });
-      return sendJson(res, 200, { ok: true, token, role, username });
+      createOperatorSession(db, { token, username, role, tourId: assignedTourId, createdAt, expiresAt });
+      insertAuthAuditLog(db, {
+        username,
+        role,
+        action: 'login_success',
+        ip,
+        userAgent,
+        createdAt
+      });
+      return sendJson(res, 200, { ok: true, token, role, username, tourId: assignedTourId });
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
       const token = extractBearerToken(req);
-      if (token) deleteOperatorSession(db, token);
+      if (token) {
+        const session = getOperatorSession(db, token, getNow().toISOString());
+        if (session) {
+          const { ip, userAgent } = getClientMeta(req);
+          insertAuthAuditLog(db, {
+            username: session.username,
+            role: session.role,
+            action: 'logout',
+            ip,
+            userAgent,
+            createdAt: getNow().toISOString()
+          });
+        }
+        deleteOperatorSession(db, token);
+      }
       return sendJson(res, 200, { ok: true });
     }
 
     if (method === 'GET' && pathname === '/api/auth/me') {
       const session = requireOperatorAuth(req, res, null);
       if (!session) return;
-      return sendJson(res, 200, { ok: true, username: session.username, role: session.role });
+      return sendJson(res, 200, { ok: true, username: session.username, role: session.role, tourId: session.tourId || null });
+    }
+
+    if (method === 'GET' && pathname === '/api/auth/logs') {
+      const session = requireOperatorAuth(req, res, ['technician', 'reservas']);
+      if (!session) return;
+      const limit = Number(urlObj.searchParams.get('limit') || 30);
+      return sendJson(res, 200, { logs: getAuthAuditLogs(db, limit) });
     }
 
     if (method === 'GET' && pathname === '/api/state') {
@@ -594,19 +676,34 @@ export function createAppServer(options = {}) {
       if (!['tourist', 'technician', 'reservas'].includes(role)) {
         return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
       }
+      let operatorSession = null;
       if (role === 'technician' || role === 'reservas') {
-        const session = requireOperatorAuth(req, res, [role]);
-        if (!session) return;
+        operatorSession = requireOperatorAuth(req, res, [role]);
+        if (!operatorSession) return;
       }
       const hasTourId = urlObj.searchParams.has('tourId') && urlObj.searchParams.get('tourId') !== '';
-      const tourId = hasTourId ? urlObj.searchParams.get('tourId') : 'grupo-a';
+      const tourId = hasTourId ? urlObj.searchParams.get('tourId') : (operatorSession?.tourId || 'grupo-a');
       const touristId = urlObj.searchParams.get('touristId') || 'T-A1';
       if ((role === 'technician' || role === 'reservas') && !getTour(store, tourId)) {
         return sendJson(res, 404, { error: 'Tour no encontrado.' });
       }
+      if (operatorSession?.tourId && operatorSession.tourId !== tourId) {
+        return sendJson(res, 403, { error: 'Acceso denegado: el operador pertenece a otro grupo asignado.' });
+      }
       const payload = buildRoleState(store, { role, tourId, touristId, nowDate: getNow() });
       if (!payload) {
         return sendJson(res, 404, { error: 'Recurso no encontrado.' });
+      }
+      if (operatorSession) {
+        payload.authLogs = getAuthAuditLogs(db, 15);
+        payload.operator = {
+          username: operatorSession.username,
+          role: operatorSession.role,
+          assignedTourId: operatorSession.tourId || null
+        };
+        if (operatorSession.tourId && Array.isArray(payload.availableTours)) {
+          payload.availableTours = payload.availableTours.filter((t) => t.id === operatorSession.tourId);
+        }
       }
       return sendJson(res, 200, payload);
     }
@@ -616,14 +713,18 @@ export function createAppServer(options = {}) {
       if (!['tourist', 'technician', 'reservas'].includes(role)) {
         return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
       }
+      let operatorSession = null;
       if (role === 'technician' || role === 'reservas') {
-        const session = requireOperatorAuth(req, res, [role]);
-        if (!session) return;
+        operatorSession = requireOperatorAuth(req, res, [role]);
+        if (!operatorSession) return;
       }
       const hasTourId = urlObj.searchParams.has('tourId') && urlObj.searchParams.get('tourId') !== '';
-      const tourId = hasTourId ? urlObj.searchParams.get('tourId') : 'grupo-a';
+      const tourId = hasTourId ? urlObj.searchParams.get('tourId') : (operatorSession?.tourId || 'grupo-a');
       if (!getTour(store, tourId)) {
         return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      }
+      if (operatorSession?.tourId && operatorSession.tourId !== tourId) {
+        return sendJson(res, 403, { error: 'Acceso denegado: el operador pertenece a otro grupo asignado.' });
       }
       const metrics = getMetricsFromDb(db, { tourId, role });
       const baselineAvgMinutes = 17.7;
@@ -679,7 +780,7 @@ export function createAppServer(options = {}) {
 
       const rawPoints = Array.isArray(body.points)
         ? body.points
-        : [{ lat: body.lat, lng: body.lng, accuracy: body.accuracy, capturedAt: body.capturedAt }];
+        : [{ lat: body.lat, lng: body.lng, accuracy: body.accuracy, capturedAt: body.capturedAt, message: body.message }];
 
       if (rawPoints.length === 0 || rawPoints.length > 100) {
         return sendJson(res, 400, { error: 'El lote debe contener entre 1 y 100 puntos de ubicación.' });
@@ -688,6 +789,9 @@ export function createAppServer(options = {}) {
       const serverNow = getNow();
       const receivedAt = serverNow.toISOString();
       const accepted = [];
+      const topMessage = typeof body.message === 'string' && body.message.trim()
+        ? body.message.trim().slice(0, 240)
+        : null;
 
       for (const pt of rawPoints) {
         if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
@@ -703,12 +807,26 @@ export function createAppServer(options = {}) {
         if (!capturedAt) {
           return sendJson(res, 400, { error: 'capturedAt inválido.' });
         }
-        accepted.push({ lat, lng, accuracy: Number.isFinite(accuracy) ? accuracy : 10, capturedAt, receivedAt });
+        const ptMsg = typeof pt.message === 'string' && pt.message.trim()
+          ? pt.message.trim().slice(0, 240)
+          : topMessage;
+        accepted.push({
+          lat,
+          lng,
+          accuracy: Number.isFinite(accuracy) ? accuracy : 10,
+          capturedAt,
+          receivedAt,
+          ...(ptMsg ? { message: ptMsg } : {})
+        });
       }
 
       accepted.sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt));
       const latest = accepted[accepted.length - 1];
       tourist.lastLocation = latest;
+      if (latest.message) {
+        tourist.lastMessage = latest.message;
+        tourist.lastMessageAt = receivedAt;
+      }
       tourist.locationHistory = [...accepted, ...(tourist.locationHistory || [])].slice(0, 50);
       persistState(store);
 
@@ -716,7 +834,51 @@ export function createAppServer(options = {}) {
         ok: true,
         acceptedCount: accepted.length,
         receivedAt,
+        lastMessage: tourist.lastMessage || null,
+        lastMessageAt: tourist.lastMessageAt || null,
         lastLocation: enrichLocation(latest, serverNow.getTime())
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/tourist/message') {
+      const body = await parseJsonBody(req);
+      const tourist = store.tourists.find((t) => t.id === body.touristId);
+      if (!tourist) return sendJson(res, 404, { error: 'Turista no encontrado.' });
+      const tour = getTour(store, tourist.tourId);
+      if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
+      if (tour.status === 'finalizado') {
+        return sendJson(res, 403, { error: 'El tour ha finalizado.' });
+      }
+      const message = typeof body.message === 'string' ? body.message.trim().slice(0, 240) : '';
+      if (!message) {
+        return sendJson(res, 400, { error: 'Debe ingresar un mensaje para la agencia/guía.' });
+      }
+      const serverNow = getNow();
+      const receivedAt = serverNow.toISOString();
+      tourist.lastMessage = message;
+      tourist.lastMessageAt = receivedAt;
+
+      if (tourist.consentAuthorized && Number.isFinite(Number(body.lat)) && Number.isFinite(Number(body.lng))) {
+        const capturedAt = sanitizeTimeInput(body.capturedAt, serverNow) || receivedAt;
+        const point = {
+          lat: Number(body.lat),
+          lng: Number(body.lng),
+          accuracy: Number.isFinite(Number(body.accuracy)) ? Math.round(Number(body.accuracy)) : 12,
+          capturedAt,
+          receivedAt,
+          message
+        };
+        tourist.lastLocation = point;
+        tourist.locationHistory = [point, ...(tourist.locationHistory || [])].slice(0, 50);
+      }
+
+      persistState(store);
+      return sendJson(res, 200, {
+        ok: true,
+        touristId: tourist.id,
+        lastMessage: tourist.lastMessage,
+        lastMessageAt: tourist.lastMessageAt,
+        lastLocation: tourist.consentAuthorized ? enrichLocation(tourist.lastLocation, serverNow.getTime()) : null
       });
     }
 

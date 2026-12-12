@@ -436,4 +436,57 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     });
     assert.equal(meAfterLogout.status, 401);
   });
+
+  it('9. Escenario Plaza Regocijo: auditoría de login, mensaje de pasajero y aislamiento por grupos', async () => {
+    // Turista T-A1 en Plaza Regocijo envía mensaje "No me ubico" junto con su ubicación
+    await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', authorized: true })
+    });
+    const msgRes = await requestJson(`${ctx.baseUrl}/api/tourist/message`, {
+      method: 'POST',
+      body: JSON.stringify({
+        touristId: 'T-A1',
+        lat: -13.5169,
+        lng: -71.9799,
+        accuracy: 7,
+        message: 'No me ubico, estoy cerca de Plaza Regocijo y no encuentro al grupo'
+      })
+    });
+    assert.equal(msgRes.status, 200);
+    assert.equal(msgRes.body.lastMessage, 'No me ubico, estoy cerca de Plaza Regocijo y no encuentro al grupo');
+
+    // Técnico de Grupo A inicia sesión (queda registrado)
+    const loginGroupA = await requestJson(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify({ username: 'tecnico-a', password: 'CuscoTechA2026!' })
+    });
+    assert.equal(loginGroupA.status, 200);
+    assert.equal(loginGroupA.body.tourId, 'grupo-a');
+    const techAToken = loginGroupA.body.token;
+
+    // Puede ver Grupo A (incluyendo Plaza Regocijo y el mensaje del pasajero)
+    const stateA = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, {
+      headers: authHeaders(techAToken)
+    });
+    assert.equal(stateA.status, 200);
+    assert.equal(stateA.body.pickupPoint.id, 'plaza_regocijo');
+    const tA1 = stateA.body.tourists.find((t) => t.id === 'T-A1');
+    assert.equal(tA1.lastMessage, 'No me ubico, estoy cerca de Plaza Regocijo y no encuentro al grupo');
+    assert.equal(tA1.lastLocation.lat, -13.5169);
+    assert.ok(Array.isArray(stateA.body.authLogs) && stateA.body.authLogs.length >= 1);
+
+    // No puede acceder a Grupo B (403)
+    const deniedB = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-b`, {
+      headers: authHeaders(techAToken)
+    });
+    assert.equal(deniedB.status, 403);
+
+    // Auditoría /api/auth/logs contiene el inicio de sesión de tecnico-a
+    const logsRes = await requestJson(`${ctx.baseUrl}/api/auth/logs?limit=10`, {
+      headers: authHeaders(ctx.resToken)
+    });
+    assert.equal(logsRes.status, 200);
+    assert.ok(logsRes.body.logs.some((l) => l.username === 'tecnico-a' && l.action === 'login_success'));
+  });
 });

@@ -12,6 +12,14 @@ const STORAGE_KEYS = {
   lastReceived: 'cuscosafe_last_received_v9'
 };
 
+const DEFAULT_PICKUP_POINT = {
+  id: 'plaza_regocijo',
+  order: 0,
+  name: 'Plaza Regocijo (Recojo)',
+  lat: -13.5169,
+  lng: -71.9799
+};
+
 const DEFAULT_POINTS = [
   { id: 'qenqo', order: 1, name: "Q'enqo", lat: -13.5091, lng: -71.9708 },
   { id: 'tambomachay', order: 2, name: 'Tambomachay', lat: -13.4803, lng: -71.9672 },
@@ -197,7 +205,7 @@ async function apiRequest(path, options = {}) {
 // ============================================================
 // Mapas Leaflet 2D
 // ============================================================
-function createBaseLeafletMap(containerId, points = DEFAULT_POINTS, office = DEFAULT_OFFICE) {
+function createBaseLeafletMap(containerId, points = DEFAULT_POINTS, office = DEFAULT_OFFICE, pickup = DEFAULT_PICKUP_POINT) {
   if (typeof L === 'undefined') return null;
   const map = L.map(containerId, { zoomControl: true, attributionControl: false });
   map.createPane('touristsPane');
@@ -206,6 +214,18 @@ function createBaseLeafletMap(containerId, points = DEFAULT_POINTS, office = DEF
 
   const latLngs = points.map((p) => [p.lat, p.lng]);
   L.polyline(latLngs, { color: '#A64B42', weight: 2.5, dashArray: '5, 5', opacity: 0.8 }).addTo(map);
+
+  if (pickup && Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng)) {
+    const pickupPin = L.divIcon({
+      className: 'cusco-pickup-pin',
+      html: `<div style="background:#A43820;color:#FFFFFF;border:2px solid #FFFFFF;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">R</div>`,
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    });
+    L.marker([pickup.lat, pickup.lng], { icon: pickupPin, zIndexOffset: 150 })
+      .bindPopup(`<strong>${escapeHtml(pickup.name)}</strong><br><small>${pickup.lat.toFixed(4)}, ${pickup.lng.toFixed(4)}</small>`)
+      .addTo(map);
+  }
 
   points.forEach((pt) => {
     const pin = L.divIcon({
@@ -254,7 +274,8 @@ function ensureMap(roleKey, containerId) {
   if (!appState.maps[roleKey]) {
     const pts = appState.serverState?.points || DEFAULT_POINTS;
     const office = appState.serverState?.agencyOffice || DEFAULT_OFFICE;
-    const map = createBaseLeafletMap(containerId, pts, office);
+    const pickup = appState.serverState?.pickupPoint || DEFAULT_PICKUP_POINT;
+    const map = createBaseLeafletMap(containerId, pts, office, pickup);
     if (map) {
       appState.maps[roleKey] = map;
       appState.mapLayers[`${roleKey}Dynamic`] = L.layerGroup().addTo(map);
@@ -364,7 +385,8 @@ async function flushPendingQueues(silent = false) {
               lat: p.lat,
               lng: p.lng,
               accuracy: p.accuracy,
-              capturedAt: p.capturedAt
+              capturedAt: p.capturedAt,
+              ...(p.message ? { message: p.message } : {})
             }))
           })
         });
@@ -440,6 +462,7 @@ function stopGeoWatch() {
 
 function syncGeoWatchFromState() {
   const data = appState.serverState;
+  const bgEl = document.getElementById('t-bg-tracking-status');
   if (
     appState.role !== 'tourist' ||
     !data ||
@@ -448,7 +471,16 @@ function syncGeoWatchFromState() {
     data.tour.status === 'finalizado'
   ) {
     stopGeoWatch();
+    if (bgEl) {
+      bgEl.textContent = data?.tour?.status === 'finalizado'
+        ? 'Seguimiento continuo / segundo plano: detenido (tour finalizado).'
+        : 'Seguimiento continuo / segundo plano: en espera de autorización.';
+    }
     return;
+  }
+
+  if (bgEl) {
+    bgEl.textContent = 'Seguimiento continuo / segundo plano: activo (actualización automática y reanudación al volver).';
   }
 
   if (appState.geoWatchId === null && 'geolocation' in navigator) {
@@ -474,7 +506,7 @@ function syncGeoWatchFromState() {
   }
 }
 
-async function recordTouristPoint(lat, lng, accuracy = 8, isSimulated = false) {
+async function recordTouristPoint(lat, lng, accuracy = 8, isSimulated = false, message = null) {
   const data = appState.serverState;
   if (!data || data.role !== 'tourist' || !data.tourist.consentAuthorized || data.tour.status === 'finalizado') {
     showBanner('No autorizado o tour finalizado: no se capturan coordenadas.');
@@ -482,7 +514,7 @@ async function recordTouristPoint(lat, lng, accuracy = 8, isSimulated = false) {
   }
 
   const capturedAt = new Date().toISOString();
-  appState.lastCapturedLoc = { lat, lng, accuracy, capturedAt, isSimulated };
+  appState.lastCapturedLoc = { lat, lng, accuracy, capturedAt, isSimulated, ...(message ? { message } : {}) };
   renderTouristTelemetry();
 
   const pointRecord = {
@@ -490,7 +522,8 @@ async function recordTouristPoint(lat, lng, accuracy = 8, isSimulated = false) {
     lat,
     lng,
     accuracy,
-    capturedAt
+    capturedAt,
+    ...(message ? { message } : {})
   };
 
   if (!isEffectivelyOnline()) {
@@ -725,7 +758,28 @@ function renderTouristView(data) {
   const consentBadge = document.getElementById('t-consent-badge');
   const consentBtn = document.getElementById('btn-consent-toggle');
   const captureBtn = document.getElementById('btn-capture-now');
+  const sendTestPtBtn = document.getElementById('btn-send-test-point');
   const sosBtn = document.getElementById('btn-open-sos');
+
+  const testPtSelect = document.getElementById('t-test-point-select');
+  if (testPtSelect) {
+    const prevPt = testPtSelect.value;
+    const pickup = data.pickupPoint || DEFAULT_PICKUP_POINT;
+    const allRefPoints = [pickup, ...(data.points || DEFAULT_POINTS)];
+    testPtSelect.innerHTML = allRefPoints
+      .map((p) => `<option value="${escapeHtml(p.id)}">${p.order === 0 ? 'Recojo' : p.order}. ${escapeHtml(p.name)}</option>`)
+      .join('');
+    if (prevPt && allRefPoints.some((p) => p.id === prevPt)) {
+      testPtSelect.value = prevPt;
+    }
+  }
+
+  const lastMsgEl = document.getElementById('t-last-message-preview');
+  if (lastMsgEl) {
+    lastMsgEl.textContent = data.tourist.lastMessage
+      ? `Último mensaje enviado (${formatTime(data.tourist.lastMessageAt)}): "${data.tourist.lastMessage}"`
+      : 'Último mensaje enviado: Ninguno';
+  }
 
   if (isFinished) {
     consentBadge.textContent = 'Detenido (tour finalizado)';
@@ -734,6 +788,7 @@ function renderTouristView(data) {
     consentBtn.className = 'btn btn-outline';
     consentBtn.disabled = true;
     captureBtn.disabled = true;
+    if (sendTestPtBtn) sendTestPtBtn.disabled = true;
     sosBtn.disabled = true;
   } else if (data.tourist.consentAuthorized) {
     consentBadge.textContent = 'Autorizado';
@@ -742,6 +797,7 @@ function renderTouristView(data) {
     consentBtn.className = 'btn btn-danger';
     consentBtn.disabled = false;
     captureBtn.disabled = false;
+    if (sendTestPtBtn) sendTestPtBtn.disabled = false;
     sosBtn.disabled = false;
   } else {
     consentBadge.textContent = 'No autorizado';
@@ -750,6 +806,7 @@ function renderTouristView(data) {
     consentBtn.className = 'btn btn-safe';
     consentBtn.disabled = false;
     captureBtn.disabled = true;
+    if (sendTestPtBtn) sendTestPtBtn.disabled = true;
     sosBtn.disabled = false;
   }
 
@@ -867,6 +924,7 @@ function renderTechnicianView(data) {
             <span>Hora de recepción: <strong>${escapeHtml(formatTime(loc.receivedAt))}</strong></span>
             <span>Antigüedad: <strong class="live-age-val">${escapeHtml(formatAgeSeconds(ageSec))}</strong></span>
           </div>
+          ${t.lastMessage ? `<div class="tourist-msg-badge"><strong>Mensaje del pasajero (${escapeHtml(formatTime(t.lastMessageAt))}):</strong> ${escapeHtml(t.lastMessage)}</div>` : ''}
           ${isStale ? `<div class="stale-warning-badge">Ubicación antigua — usar solo como referencia, no como posición actual</div>` : ''}
         </div>`;
     })
@@ -957,6 +1015,39 @@ function renderTechnicianView(data) {
       })
       .join('');
   }
+  renderAuthAuditLogs('tech-auth-logs-list', data.authLogs || []);
+}
+
+function renderAuthAuditLogs(containerId, logs) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (!Array.isArray(logs) || logs.length === 0) {
+    el.innerHTML = `<p class="muted-small">No hay inicios de sesión registrados todavía.</p>`;
+    return;
+  }
+  el.innerHTML = logs
+    .map((log) => {
+      const actionLabel =
+        log.action === 'login_success'
+          ? 'Inicio de sesión'
+          : log.action === 'logout'
+            ? 'Cierre de sesión'
+            : 'Intento fallido';
+      const pillCls =
+        log.action === 'login_success'
+          ? 'status-active'
+          : log.action === 'logout'
+            ? 'status-muted'
+            : 'status-danger';
+      return `
+        <div class="auth-log-row">
+          <div>
+            <strong>${escapeHtml(log.username)}</strong> (${escapeHtml(log.role)}) · ${escapeHtml(actionLabel)}
+          </div>
+          <span class="status-pill ${pillCls} tabular-nums">${escapeHtml(formatTime(log.createdAt))}</span>
+        </div>`;
+    })
+    .join('');
 }
 
 // --- ROL 3: ÁREA DE RESERVAS ---
@@ -1032,6 +1123,25 @@ function renderReservasView(data) {
     incSelect.value = prev;
   }
 
+  const msgListEl = document.getElementById('res-tourist-messages-list');
+  if (msgListEl) {
+    const touristsWithMsg = (data.tourists || []).filter((t) => Boolean(t.lastMessage));
+    if (!touristsWithMsg.length) {
+      msgListEl.innerHTML = `<p class="muted-small">Sin mensajes recientes de pasajeros.</p>`;
+    } else {
+      msgListEl.innerHTML = touristsWithMsg
+        .map(
+          (t) => `
+            <div class="tourist-msg-badge">
+              <strong>${escapeHtml(t.name)} (${escapeHtml(formatTime(t.lastMessageAt))}):</strong> ${escapeHtml(t.lastMessage)}
+            </div>`
+        )
+        .join('');
+    }
+  }
+
+  renderAuthAuditLogs('res-auth-logs-list', data.authLogs || []);
+
   // Control estricto de Acceso Excepcional
   const accessBadge = document.getElementById('res-access-badge');
   const guardBox = document.getElementById('res-privacy-guard');
@@ -1082,6 +1192,7 @@ function renderReservasView(data) {
               <span>Captura: <strong>${escapeHtml(formatTime(t.lastLocation.capturedAt))}</strong> · Recepción: <strong>${escapeHtml(formatTime(t.lastLocation.receivedAt))}</strong></span>
               <span>Antigüedad: <strong class="live-age-val">${escapeHtml(formatAgeSeconds(ageSec))}</strong></span>
             </div>
+            ${t.lastMessage ? `<div class="tourist-msg-badge"><strong>Mensaje (${escapeHtml(formatTime(t.lastMessageAt))}):</strong> ${escapeHtml(t.lastMessage)}</div>` : ''}
             ${stale ? `<div class="stale-warning-badge">Ubicación antigua — usar solo como referencia, no como posición actual</div>` : ''}
           </div>`;
       })
@@ -1337,6 +1448,66 @@ function bindEvents() {
   });
   document.getElementById('btn-consent-toggle')?.addEventListener('click', toggleConsent);
   document.getElementById('btn-capture-now')?.addEventListener('click', captureReferencePointManual);
+  document.getElementById('btn-send-test-point')?.addEventListener('click', () => {
+    const data = appState.serverState;
+    if (!data || data.role !== 'tourist') return;
+    const ptId = document.getElementById('t-test-point-select')?.value;
+    const pickup = data.pickupPoint || DEFAULT_PICKUP_POINT;
+    const allPts = [pickup, ...(data.points || DEFAULT_POINTS)];
+    const selected = allPts.find((p) => p.id === ptId) || pickup;
+    const msg = (document.getElementById('tourist-message-input')?.value || '').trim() || null;
+    recordTouristPoint(selected.lat, selected.lng, 8, true, msg);
+  });
+  document.querySelectorAll('.quick-msg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = document.getElementById('tourist-message-input');
+      if (input) input.value = btn.dataset.quickMsg || '';
+    });
+  });
+  document.getElementById('btn-send-location-message')?.addEventListener('click', async () => {
+    const data = appState.serverState;
+    if (!data || data.role !== 'tourist') return;
+    const input = document.getElementById('tourist-message-input');
+    const msg = (input?.value || '').trim();
+    if (!msg) {
+      showBanner('Escriba o seleccione un mensaje para enviar.');
+      return;
+    }
+    const ptId = document.getElementById('t-test-point-select')?.value;
+    const pickup = data.pickupPoint || DEFAULT_PICKUP_POINT;
+    const allPts = [pickup, ...(data.points || DEFAULT_POINTS)];
+    const selected = allPts.find((p) => p.id === ptId) || pickup;
+    const loc = data.tourist.consentAuthorized ? (appState.lastCapturedLoc || data.tourist.lastLocation || selected) : null;
+
+    if (!isEffectivelyOnline()) {
+      if (loc && data.tourist.consentAuthorized) {
+        await recordTouristPoint(loc.lat, loc.lng, loc.accuracy || 10, true, msg);
+        if (input) input.value = '';
+        return;
+      }
+      showBanner('Sin conexión y sin ubicación autorizada: use llamada, WhatsApp o SOS.');
+      return;
+    }
+
+    try {
+      await apiRequest('/tourist/message', {
+        method: 'POST',
+        body: JSON.stringify({
+          touristId: data.tourist.id,
+          message: msg,
+          lat: loc?.lat ?? undefined,
+          lng: loc?.lng ?? undefined,
+          accuracy: loc?.accuracy ?? undefined,
+          capturedAt: new Date().toISOString()
+        })
+      });
+      if (input) input.value = '';
+      showBanner('Mensaje y ubicación enviados a la agencia/guía.');
+      await refreshState(true);
+    } catch (err) {
+      showBanner(err.message);
+    }
+  });
   document.getElementById('btn-tourist-center')?.addEventListener('click', () => centerMapOnRoute('tourist'));
   document.getElementById('btn-tech-center')?.addEventListener('click', () => centerMapOnRoute('technician'));
   document.getElementById('btn-res-center')?.addEventListener('click', () => centerMapOnRoute('reservas'));
@@ -1489,6 +1660,15 @@ function bindEvents() {
   });
   window.addEventListener('offline', () => {
     updateNetworkUI();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isEffectivelyOnline()) {
+      refreshState(true);
+      const data = appState.serverState;
+      if (appState.role === 'tourist' && data?.role === 'tourist' && data.tourist?.consentAuthorized && data.tour?.status !== 'finalizado') {
+        syncGeoWatchFromState();
+      }
+    }
   });
 }
 

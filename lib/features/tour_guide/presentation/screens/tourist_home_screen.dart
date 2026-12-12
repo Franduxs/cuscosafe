@@ -86,6 +86,9 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
 
   SosWorkflowState? _sosStatusOverride;
   String? _sosDetail;
+  String? _lastSentMessage;
+  bool _sendingMessage = false;
+  final TextEditingController _messageController = TextEditingController();
 
   static const MethodChannel _updaterChannel =
       MethodChannel('cuscosafe/updater');
@@ -212,6 +215,7 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
             touristMap['tourId']?.toString() ?? _selectedTourId;
         _selectedTouristName =
             touristMap['name']?.toString() ?? _selectedTouristName;
+        _lastSentMessage = touristMap['lastMessage']?.toString();
 
         if (lastLoc != null &&
             lastLoc['lat'] != null &&
@@ -651,6 +655,11 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
             syncDispatcher: syncDispatcher,
           ),
           const SizedBox(height: 10),
+          _buildQuickLocationMessageCard(
+            isTourFinished: isTourFinished,
+            touristLatLng: touristLatLng,
+          ),
+          const SizedBox(height: 10),
           _buildMapCard(touristLatLng),
           const SizedBox(height: 10),
           Container(
@@ -968,6 +977,12 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
                         ),
                       ),
                       _buildLandmarkMarker(
+                        TourCoordinates.plazaRegocijo,
+                        TourCoordinates.plazaRegocijoLabel,
+                        Icons.flag_outlined,
+                        color: AppColors.primaryTerracotta,
+                      ),
+                      _buildLandmarkMarker(
                         TourCoordinates.yuyariyOffice,
                         'YUYARIY VR',
                         Icons.vrpano_outlined,
@@ -1121,6 +1136,160 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendTouristLocationMessage(
+    String message,
+    LatLng? currentPos,
+  ) async {
+    final String cleanMsg = message.trim();
+    if (cleanMsg.isEmpty || _sendingMessage) return;
+    setState(() => _sendingMessage = true);
+    try {
+      final LatLng ref = currentPos ?? TourCoordinates.plazaRegocijo;
+      await _apiClient.sendTouristMessage(
+        touristId: _selectedTouristId,
+        message: cleanMsg,
+        lat: ref.latitude,
+        lng: ref.longitude,
+        accuracy: _serverAccuracy ?? 10,
+        capturedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _lastSentMessage = cleanMsg;
+        _messageController.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mensaje y ubicación enviados a la agencia/guía.'),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sin conexión con Oracle. Usa SOS o llamada directa.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sendingMessage = false);
+    }
+  }
+
+  Widget _buildQuickLocationMessageCard({
+    required bool isTourFinished,
+    required LatLng? touristLatLng,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Mensaje de ubicación para la agencia / guía',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ActionChip(
+                label: const Text(
+                  'No me ubico / No sé dónde estoy',
+                  style: TextStyle(fontSize: 11),
+                ),
+                onPressed: isTourFinished
+                    ? null
+                    : () => _messageController.text =
+                        'No me ubico, no sé dónde estoy',
+              ),
+              ActionChip(
+                label: const Text(
+                  'En Plaza Regocijo (Recojo)',
+                  style: TextStyle(fontSize: 11),
+                ),
+                onPressed: isTourFinished
+                    ? null
+                    : () => _messageController.text =
+                        'Esperando recojo en Plaza Regocijo',
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _messageController,
+                  enabled: !isTourFinished,
+                  maxLength: 240,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    isDense: true,
+                    hintText: 'Ej. No me ubico cerca de Plaza Regocijo',
+                    hintStyle: const TextStyle(fontSize: 11.5),
+                    filled: true,
+                    fillColor: AppColors.surfaceLight,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(
+                        color: AppColors.borderLight,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                onPressed: isTourFinished || _sendingMessage
+                    ? null
+                    : () => _sendTouristLocationMessage(
+                          _messageController.text,
+                          touristLatLng,
+                        ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.corporateSlate,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                ),
+                child: Text(_sendingMessage ? '...' : 'Enviar'),
+              ),
+            ],
+          ),
+          if (_lastSentMessage != null && _lastSentMessage!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Último mensaje: "$_lastSentMessage"',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
         ],
       ),
     );

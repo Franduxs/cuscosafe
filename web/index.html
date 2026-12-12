@@ -15,7 +15,7 @@
 
   <!-- Leaflet 2D (OpenStreetMap) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=20261129-v13">
+  <link rel="stylesheet" href="style.css?v=20261212-v16">
 </head>
 <body>
   <!-- Header -->
@@ -100,6 +100,27 @@
           <button type="button" id="btn-consent-toggle" class="btn btn-primary">Autorizar ubicación</button>
           <button type="button" id="btn-capture-now" class="btn btn-outline" disabled>Registrar punto ahora</button>
         </div>
+        <p id="t-bg-tracking-status" class="muted-small" style="margin-top: 8px;">Seguimiento continuo / segundo plano: en espera de autorización.</p>
+
+        <div class="tourist-message-box">
+          <label for="t-test-point-select" class="field-label">Punto de referencia / recojo (prueba multi-punto):</label>
+          <div class="point-test-row">
+            <select id="t-test-point-select" class="form-select"></select>
+            <button type="button" id="btn-send-test-point" class="btn btn-outline btn-sm" disabled>Enviar punto</button>
+          </div>
+
+          <label for="tourist-message-input" class="field-label" style="margin-top: 8px;">Mensaje de ubicación para la agencia / guía:</label>
+          <div class="quick-msg-chips">
+            <button type="button" class="btn-xs quick-msg-btn" data-quick-msg="No me ubico, no sé dónde estoy">No me ubico / No sé dónde estoy</button>
+            <button type="button" class="btn-xs quick-msg-btn" data-quick-msg="Esperando recojo en Plaza Regocijo">Esperando en Plaza Regocijo</button>
+            <button type="button" class="btn-xs quick-msg-btn" data-quick-msg="Me separé del grupo, necesito referencia">Me separé del grupo</button>
+          </div>
+          <div class="point-test-row" style="margin-top: 6px;">
+            <input type="text" id="tourist-message-input" class="form-input" placeholder="Ej. No me ubico, estoy cerca de Plaza Regocijo" maxlength="240">
+            <button type="button" id="btn-send-location-message" class="btn btn-primary btn-sm">Enviar aviso</button>
+          </div>
+          <p id="t-last-message-preview" class="muted-small" style="margin-top: 6px;">Último mensaje enviado: Ninguno</p>
+        </div>
       </article>
 
       <!-- Mapa Simple Leaflet + Estado y Store & Forward -->
@@ -183,6 +204,16 @@
           </div>
         </div>
       </article>
+
+      <article class="card card-span-2" data-admin-section="authlogs">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+            Auditoría de Inicios de Sesión (Agencia / Operadores)
+          </h3>
+        </div>
+        <div id="res-auth-logs-list" class="stack-list"></div>
+      </article>
     </section>
 
     <!-- =========================================================
@@ -196,6 +227,7 @@
           <button type="button" class="admin-tab-btn" data-admin-filter="monitoring">Monitoreo en vivo</button>
           <button type="button" class="admin-tab-btn" data-admin-filter="sos">Alertas SOS</button>
           <button type="button" class="admin-tab-btn" data-admin-filter="incidents">Separación (Proc. D)</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="authlogs">Auditoría Login</button>
         </div>
       </div>
 
@@ -282,6 +314,16 @@
         </div>
         <div id="tech-incidents-list" class="stack-list" style="margin-top: 10px;"></div>
       </article>
+
+      <article class="card card-span-2" data-admin-section="authlogs">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+            Auditoría de Inicios de Sesión (Operadores)
+          </h3>
+        </div>
+        <div id="tech-auth-logs-list" class="stack-list"></div>
+      </article>
     </section>
 
     <!-- =========================================================
@@ -295,6 +337,7 @@
           <button type="button" class="admin-tab-btn" data-admin-filter="schedule">Horarios y Complejos</button>
           <button type="button" class="admin-tab-btn" data-admin-filter="exceptional">Acceso Excepcional</button>
           <button type="button" class="admin-tab-btn" data-admin-filter="metrics">Métricas SQLite</button>
+          <button type="button" class="admin-tab-btn" data-admin-filter="authlogs">Auditoría Login</button>
         </div>
       </div>
 
@@ -340,6 +383,7 @@
         </div>
 
         <div id="res-incidents-summary" class="stack-list" style="margin-bottom: 10px;"></div>
+        <div id="res-tourist-messages-list" class="stack-list" style="margin-bottom: 10px;"></div>
 
         <div id="res-privacy-guard" class="privacy-guard-box">
           <p>
@@ -395,6 +439,16 @@
             <tbody id="res-schedule-tbody"></tbody>
           </table>
         </div>
+      </article>
+
+      <article class="card card-span-2" data-admin-section="authlogs">
+        <div class="card-header-row">
+          <h3 class="section-title">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+            Auditoría de Inicios de Sesión (Agencia / Operadores)
+          </h3>
+        </div>
+        <div id="res-auth-logs-list" class="stack-list"></div>
       </article>
     </section>
     <section id="metrics-panel" class="card metrics-panel" hidden>
@@ -558,7 +612,7 @@
   </nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="pwa.js?v=20261203-v14"></script>
-  <script src="app.js?v=20261203-v14"></script>
+  <script src="pwa.js?v=20261212-v16"></script>
+  <script src="app.js?v=20261212-v16"></script>
 </body>
 </html>
