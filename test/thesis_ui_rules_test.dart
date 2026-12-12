@@ -368,6 +368,11 @@ void main() {
         expect(trackingService.isTracking, isFalse);
         expect(trackingService.hasConsent, isFalse);
         expect(find.text('Autorizar ubicación durante el tour'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('Sin ubicación actual del turista'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(
           find.textContaining('Sin ubicación actual del turista'),
           findsOneWidget,
@@ -466,17 +471,29 @@ void main() {
           tester.element(find.byType(TouristHomeScreen)),
         ).clearSnackBars();
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ListView), const Offset(0, -350));
-        await tester.pumpAndSettle();
-
+        await tester.scrollUntilVisible(
+          find.text('Llamar POLTUR'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.ensureVisible(find.text('Llamar POLTUR'));
         await tester.tap(find.text('Llamar POLTUR'));
         await tester.pumpAndSettle();
 
+        await tester.scrollUntilVisible(
+          find.text('SAMU 106'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.ensureVisible(find.text('SAMU 106'));
         await tester.tap(find.text('SAMU 106'));
         await tester.pumpAndSettle();
 
+        await tester.scrollUntilVisible(
+          find.text('WhatsApp'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.ensureVisible(find.text('WhatsApp'));
         await tester.tap(find.text('WhatsApp'));
         await tester.pumpAndSettle();
