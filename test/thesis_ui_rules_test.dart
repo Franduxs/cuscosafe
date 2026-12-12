@@ -471,7 +471,15 @@ void main() {
           tester.element(find.byType(TouristHomeScreen)),
         ).clearSnackBars();
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ListView), const Offset(0, -900));
+        final ScrollableState scrollable = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Llamar POLTUR'));
         await tester.tap(find.text('Llamar POLTUR'));
