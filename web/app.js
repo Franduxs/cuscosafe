@@ -106,6 +106,54 @@ function formatTime(iso) {
   });
 }
 
+function renderTouristMessages(containerId, messages, { mapRole, coordinatesRestricted }) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  if (!Array.isArray(messages) || !messages.length) {
+    container.innerHTML = '<p class="muted-small">Sin mensajes de pasajeros.</p>';
+    return;
+  }
+  container.innerHTML = messages.map((message) => {
+    const attended = message.status === 'atendida';
+    const hasCoords = message.lat !== null && message.lat !== undefined && message.lng !== null && message.lng !== undefined && Number.isFinite(Number(message.lat)) && Number.isFinite(Number(message.lng));
+    return `<div class="item-card ${attended ? '' : 'message-pending'}">
+      <div class="item-card-top"><strong>${escapeHtml(message.touristName || message.name || 'Pasajero')}</strong><span class="status-pill ${attended ? 'status-active' : 'status-warning'}">${attended ? 'Atendida' : 'Pendiente'}</span></div>
+      <div class="meta-lines"><span><strong>${escapeHtml(message.id)}</strong> · ${escapeHtml(message.message)}</span>
+        <span>Envío: <strong>${escapeHtml(formatTime(message.createdAt))}</strong> · Recepción: <strong>${escapeHtml(formatTime(message.receivedAt))}</strong></span>
+        ${hasCoords ? `<span>Coordenadas: ${message.lat.toFixed(5)}, ${message.lng.toFixed(5)}</span>` : ''}
+        ${attended ? `<span>Atendida a las ${escapeHtml(formatTime(message.attendedAt))} por ${escapeHtml(message.attendedBy || 'Operador')}</span>` : ''}
+      </div>
+      ${coordinatesRestricted ? '<p class="protected-coordinates-note">Coordenadas protegidas (requiere acceso excepcional)</p>' : ''}
+      ${hasCoords ? `<button type="button" class="btn btn-outline btn-sm" data-focus-role="${escapeHtml(mapRole)}" data-focus-lat="${message.lat}" data-focus-lng="${message.lng}">Ver en mapa</button>` : ''}
+      ${!attended ? `<button type="button" class="btn btn-safe btn-sm" data-attend-message="${escapeHtml(message.id)}">Marcar como atendida</button>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function renderSosAlerts(containerId, alerts, { mapRole, canFocus }) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  if (!Array.isArray(alerts) || !alerts.length) {
+    container.innerHTML = '<p class="muted-small">No hay solicitudes SOS recibidas en este grupo.</p>';
+    return;
+  }
+  container.innerHTML = alerts.map((alert) => {
+    const attended = alert.status === 'atendida';
+    const hasCoords = alert.lat !== null && alert.lat !== undefined && alert.lng !== null && alert.lng !== undefined && Number.isFinite(Number(alert.lat)) && Number.isFinite(Number(alert.lng));
+    return `<div class="item-card ${attended ? '' : 'is-sos-active'}">
+      <div class="item-card-top"><strong>SOS: ${escapeHtml(alert.touristName || 'Pasajero')} (${escapeHtml(alert.id)})</strong><span class="status-pill ${attended ? 'status-active' : 'status-warning'}">${attended ? 'Atendida' : 'Pendiente'}</span></div>
+      <div class="meta-lines"><span>${escapeHtml(alert.message || 'Solicitud de asistencia')}</span>
+        <span>Envío: <strong>${escapeHtml(formatTime(alert.createdAt || alert.capturedAt))}</strong> · Recepción: <strong>${escapeHtml(formatTime(alert.receivedAt))}</strong></span>
+        ${hasCoords ? `<span>Coordenadas: ${alert.lat.toFixed(5)}, ${alert.lng.toFixed(5)}</span>` : ''}
+        ${attended ? `<span>Atendida a las ${escapeHtml(formatTime(alert.attendedAt))} por ${escapeHtml(alert.attendedBy || 'Operador')}</span>` : ''}
+      </div>
+      ${alert.wasOfflineCaptured ? '<div class="offline-context-badge">Capturada sin conexión y sincronizada después: verificar si sigue vigente antes de asumir emergencia nueva.</div>' : ''}
+      ${hasCoords && canFocus ? `<button type="button" class="btn btn-outline btn-sm" data-focus-role="${escapeHtml(mapRole)}" data-focus-lat="${alert.lat}" data-focus-lng="${alert.lng}">Ver en mapa</button>` : ''}
+      ${!attended ? `<button type="button" class="btn btn-safe btn-sm" data-attend-sos="${escapeHtml(alert.id)}">Marcar como atendida</button>` : ''}
+    </div>`;
+  }).join('');
+}
+
 function formatAgeSeconds(seconds) {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return '—';
   const s = Math.max(0, Math.round(seconds));
@@ -847,6 +895,8 @@ function renderTouristView(data) {
 
 // --- ROL 2: TÉCNICO ACOMPAÑANTE ---
 function renderTechnicianView(data) {
+  renderTouristMessages('tech-messages-list', data.messages || [], { mapRole: 'technician', coordinatesRestricted: false });
+  renderSosAlerts('tech-sos-list', data.sosAlerts || [], { mapRole: 'technician', canFocus: true });
   const groupSelect = document.getElementById('tech-group-select');
   if (groupSelect && Array.isArray(data.availableTours)) {
     groupSelect.innerHTML = data.availableTours
@@ -944,33 +994,6 @@ function renderTechnicianView(data) {
     })
     .join('');
 
-  // Solicitudes SOS recibidas
-  const sosListEl = document.getElementById('tech-sos-list');
-  if (!data.sosAlerts.length) {
-    sosListEl.innerHTML = `<p class="muted-small">No hay solicitudes SOS recibidas en este grupo.</p>`;
-  } else {
-    sosListEl.innerHTML = data.sosAlerts
-      .map((a) => {
-        const isAttended = a.status === 'atendida';
-        return `
-          <div class="item-card ${isAttended ? '' : 'is-sos-active'}">
-            <div class="item-card-top">
-              <strong>SOS: ${escapeHtml(a.touristName)} (${escapeHtml(a.id)})</strong>
-              <span class="status-pill ${isAttended ? 'status-active' : 'status-danger'}">${isAttended ? 'Atendida' : 'Enviada / Recibida'}</span>
-            </div>
-            <div class="meta-lines">
-              <span>${escapeHtml(a.message)}</span>
-              <span>Captura: <strong>${escapeHtml(formatTime(a.capturedAt))}</strong> · Recepción: <strong>${escapeHtml(formatTime(a.receivedAt))}</strong></span>
-              ${a.lat !== null && a.lng !== null ? `<span>Posición adjunta: ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</span>` : ''}
-              ${isAttended ? `<span>Atendida a las ${escapeHtml(formatTime(a.attendedAt))} por ${escapeHtml(a.attendedBy || 'Técnico')}</span>` : ''}
-            </div>
-            ${a.wasOfflineCaptured ? `<div class="offline-context-badge">Capturada sin conexión y sincronizada después: verificar si sigue vigente antes de asumir emergencia nueva.</div>` : ''}
-            ${!isAttended ? `<button type="button" class="btn btn-safe btn-sm" style="margin-top:8px;" data-attend-sos="${escapeHtml(a.id)}">Marcar como atendida</button>` : ''}
-          </div>`;
-      })
-      .join('');
-  }
-
   // Selector e incidencias de separación (Procedimiento D)
   const incSelect = document.getElementById('tech-incident-tourist');
   if (incSelect) {
@@ -1066,6 +1089,8 @@ function renderAuthAuditLogs(containerId, logs) {
 
 // --- ROL 3: ÁREA DE RESERVAS ---
 function renderReservasView(data) {
+  renderTouristMessages('res-tourist-messages-list', data.messages || [], { mapRole: 'reservas', coordinatesRestricted: !data.locationsAccessible });
+  renderSosAlerts('res-sos-list', data.sosAlerts || [], { mapRole: 'reservas', canFocus: Boolean(data.locationsAccessible) });
   const select = document.getElementById('res-tour-select');
   if (select && Array.isArray(data.availableTours)) {
     select.innerHTML = data.availableTours
@@ -1135,23 +1160,6 @@ function renderReservasView(data) {
         .map((i) => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.id)} — ${escapeHtml(i.touristName)} (${escapeHtml(i.status)})</option>`)
         .join('');
     incSelect.value = prev;
-  }
-
-  const msgListEl = document.getElementById('res-tourist-messages-list');
-  if (msgListEl) {
-    const touristsWithMsg = (data.tourists || []).filter((t) => Boolean(t.lastMessage));
-    if (!touristsWithMsg.length) {
-      msgListEl.innerHTML = `<p class="muted-small">Sin mensajes recientes de pasajeros.</p>`;
-    } else {
-      msgListEl.innerHTML = touristsWithMsg
-        .map(
-          (t) => `
-            <div class="tourist-msg-badge">
-              <strong>${escapeHtml(t.name)} (${escapeHtml(formatTime(t.lastMessageAt))}):</strong> ${escapeHtml(t.lastMessage)}
-            </div>`
-        )
-        .join('');
-    }
   }
 
   renderAuthAuditLogs('res-auth-logs-list', data.authLogs || []);
@@ -1822,18 +1830,51 @@ function bindEvents() {
     refreshState(true);
   });
 
-  document.getElementById('tech-sos-list')?.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-attend-sos]');
-    if (!btn) return;
-    try {
-      await apiRequest(`/sos/${encodeURIComponent(btn.dataset.attendSos)}/attend`, {
-        method: 'POST',
-        body: '{}'
-      });
-      showBanner('Solicitud SOS marcada como atendida.');
-      await refreshState(true);
-    } catch (err) {
-      showBanner(err.message);
+  document.addEventListener('click', async (e) => {
+    const messageBtn = e.target.closest('[data-attend-message]');
+    const sosBtn = e.target.closest('[data-attend-sos]');
+    const focusBtn = e.target.closest('[data-focus-role]');
+    if (messageBtn || sosBtn) {
+      const btn = messageBtn || sosBtn;
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        const operatorName = getOperatorAuth()?.username || 'Operador';
+        const path = messageBtn
+          ? `/tourist/messages/${encodeURIComponent(messageBtn.dataset.attendMessage)}/attend`
+          : `/sos/${encodeURIComponent(sosBtn.dataset.attendSos)}/attend`;
+        await apiRequest(path, { method: 'POST', body: JSON.stringify({ operatorName }) });
+        await refreshState(true);
+      } catch (err) {
+        showBanner(err.message);
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
+      return;
+    }
+    if (focusBtn) {
+      const role = focusBtn.dataset.focusRole;
+      const lat = Number(focusBtn.dataset.focusLat);
+      const lng = Number(focusBtn.dataset.focusLng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (role === 'reservas' && !appState.serverState?.locationsAccessible) {
+        showBanner('El mapa requiere acceso excepcional activo.');
+        return;
+      }
+      const mapIds = { technician: 'technician-map', reservas: 'reservas-map' };
+      if (role === 'reservas' && !document.getElementById('res-exceptional-panel')?.classList.contains('hidden')) {
+        const map = appState.maps[role];
+        if (!map) { showBanner('El mapa excepcional no está disponible en esta vista.'); return; }
+        map.setView([lat, lng], 17);
+        return;
+      }
+      const map = appState.maps?.[role] || (mapIds[role] && role !== 'reservas' ? ensureMap(role, mapIds[role]) : null);
+      if (!map) {
+        showBanner('El mapa no está disponible en esta vista.');
+        return;
+      }
+      map.setView([lat, lng], 17);
     }
   });
 

@@ -6,7 +6,7 @@
 (function initCuscoSafePwa() {
   'use strict';
 
-  const SW_URL = './sw.js?v=20261212-v16';
+  const SW_URL = './sw.js?v=20261212-v20';
   const UPDATE_THROTTLE_MS = 60000;
   const DISMISS_STORAGE_KEY = 'cuscosafe_pwa_dismissed';
 

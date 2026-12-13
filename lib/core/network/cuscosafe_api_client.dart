@@ -265,12 +265,18 @@ class CuscosafeApiClient {
   Future<Map<String, dynamic>> attendSos(
     String sosId, {
     String technicianName = 'Técnico',
+    String? operatorName,
   }) {
     return _request(
       'POST',
       '/sos/${Uri.encodeComponent(sosId)}/attend',
-      body: <String, dynamic>{'technicianName': technicianName},
+      body: <String, dynamic>{'technicianName': technicianName, if (operatorName != null) 'operatorName': operatorName},
     );
+  }
+
+  /// POST /tourist/messages/:id/attend
+  Future<Map<String, dynamic>> attendTouristMessage(String messageId, {String operatorName = 'Reservas'}) {
+    return _request('POST', '/tourist/messages/${Uri.encodeComponent(messageId)}/attend', body: <String, dynamic>{'operatorName': operatorName});
   }
 
   /// POST /incidents

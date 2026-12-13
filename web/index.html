@@ -15,7 +15,7 @@
 
   <!-- Leaflet 2D (OpenStreetMap) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=20261212-v19">
+  <link rel="stylesheet" href="style.css?v=20261212-v20">
 </head>
 <body>
   <!-- Header -->
@@ -316,6 +316,11 @@
         <div id="tech-tourists-list" class="stack-list"></div>
       </article>
 
+      <article class="card" data-admin-section="monitoring">
+        <div class="card-header-row"><h3 class="section-title">Mensajes de pasajeros</h3></div>
+        <div id="tech-messages-list" class="stack-list"></div>
+      </article>
+
       <!-- Solicitudes SOS Recibidas -->
       <article class="card" data-admin-section="sos">
         <div class="card-header-row">
@@ -416,6 +421,8 @@
 
         <div id="res-incidents-summary" class="stack-list" style="margin-bottom: 10px;"></div>
         <div id="res-tourist-messages-list" class="stack-list" style="margin-bottom: 10px;"></div>
+        <h3 class="section-title">Solicitudes SOS</h3>
+        <div id="res-sos-list" class="stack-list" style="margin-bottom: 10px;"></div>
 
         <div id="res-privacy-guard" class="privacy-guard-box">
           <p>
@@ -722,7 +729,7 @@
   </nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="pwa.js?v=20261212-v19"></script>
-  <script src="app.js?v=20261212-v19"></script>
+  <script src="pwa.js?v=20261212-v20"></script>
+  <script src="app.js?v=20261212-v20"></script>
 </body>
 </html>

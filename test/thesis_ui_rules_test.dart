@@ -13,6 +13,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+Future<void> _scrollUntilBuilt(
+  WidgetTester tester,
+  Finder finder, {
+  double step = -500,
+  int max = 20,
+}) async {
+  for (var i = 0; i < max && finder.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(ListView).first, Offset(0, step));
+    await tester.pumpAndSettle();
+  }
+}
+
 class _FakeBackend {
   bool consentAuthorized = false;
   String tourStatus = 'activo';
@@ -20,6 +32,8 @@ class _FakeBackend {
   String exceptionalReason = '';
   String sosStatus = 'enviada_recibida';
   String? sosAttendedBy;
+  String messageStatus = 'pendiente';
+  String? messageAttendedBy;
   final List<Map<String, dynamic>> incidents = <Map<String, dynamic>>[];
   final Map<String, Map<String, String?>> checkpoints =
       <String, Map<String, String?>>{
@@ -167,6 +181,9 @@ class _FakeBackend {
                   'attendedBy': sosAttendedBy,
                 },
               ],
+              'messages': <Map<String, dynamic>>[
+                <String, dynamic>{'id': 'MSG-TEST1', 'tourId': tourId, 'touristId': 'T-A3', 'touristName': 'Luis Mendoza', 'message': 'Necesito ayuda con mi reserva', 'status': messageStatus, 'createdAt': staleIso, 'receivedAt': nowIso, 'lat': -13.5094, 'lng': -71.9803, 'accuracy': 16, 'wasOfflineCaptured': true, 'attendedBy': messageAttendedBy},
+              ],
               'incidents': incidents,
             };
           }
@@ -226,6 +243,12 @@ class _FakeBackend {
                   },
                 },
             ],
+            'messages': <Map<String, dynamic>>[
+              <String, dynamic>{'id': 'MSG-TEST1', 'tourId': tourId, 'touristId': 'T-A3', 'touristName': 'Luis Mendoza', 'message': 'Necesito ayuda con mi reserva', 'status': messageStatus, 'createdAt': nowIso, 'receivedAt': nowIso, 'lat': -13.5094, 'lng': -71.9803},
+            ],
+            'sosAlerts': <Map<String, dynamic>>[
+              <String, dynamic>{'id': 'SOS-TEST1', 'tourId': tourId, 'touristId': 'T-A3', 'touristName': 'Luis Mendoza', 'status': sosStatus, 'message': 'Solicitud de asistencia SOS', 'lat': -13.5094, 'lng': -71.9803, 'accuracy': 16, 'capturedAt': nowIso, 'receivedAt': nowIso, 'attendedBy': sosAttendedBy},
+            ],
             'incidents': incidents,
           };
         }
@@ -242,9 +265,14 @@ class _FakeBackend {
           return <String, dynamic>{'ok': true, 'reservation': <String, dynamic>{'id': 'R-001'}, 'tourists': <Map<String, dynamic>>[]};
         }
 
-        if (method == 'POST' && uri.path.contains('/attend')) {
+        if (method == 'POST' && uri.path.contains('/tourist/messages/') && uri.path.endsWith('/attend')) {
+          messageStatus = 'atendida';
+          messageAttendedBy = body?['operatorName']?.toString() ?? 'Tecnico';
+          return <String, dynamic>{'ok': true};
+        }
+        if (method == 'POST' && uri.path.contains('/sos/') && uri.path.endsWith('/attend')) {
           sosStatus = 'atendida';
-          sosAttendedBy = body?['technicianName']?.toString() ?? 'Técnico';
+          sosAttendedBy = body?['operatorName']?.toString() ?? body?['technicianName']?.toString() ?? 'Tecnico';
           return <String, dynamic>{'ok': true};
         }
 
@@ -369,10 +397,9 @@ void main() {
         expect(trackingService.isTracking, isFalse);
         expect(trackingService.hasConsent, isFalse);
         expect(find.text('Autorizar ubicación durante el tour'), findsOneWidget);
-        await tester.scrollUntilVisible(
+        await _scrollUntilBuilt(
+          tester,
           find.textContaining('Sin ubicación actual del turista'),
-          200,
-          scrollable: find.byType(Scrollable).first,
         );
         expect(
           find.textContaining('Sin ubicación actual del turista'),
@@ -617,40 +644,57 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.textContaining('Sin consentimiento informado · Coordenadas ocultas'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await _scrollUntilBuilt(
+          tester,
+          find.text('Marcar mensaje como atendido'),
         );
-        expect(
-          find.textContaining('Sin consentimiento informado · Coordenadas ocultas'),
-          findsOneWidget,
+        expect(find.text('Necesito ayuda con mi reserva'), findsOneWidget);
+        await tester.ensureVisible(find.text('Marcar mensaje como atendido'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Marcar mensaje como atendido'));
+        await tester.pumpAndSettle();
+        expect(fakeBackend.messageStatus, 'atendida');
+        expect(find.text('Atendido'), findsOneWidget);
+
+        await _scrollUntilBuilt(
+          tester,
+          find.text('Capturada sin conexión (wasOfflineCaptured)'),
+          step: 500,
         );
-        expect(find.text('> 2 min'), findsOneWidget);
         expect(
           find.text('Capturada sin conexión (wasOfflineCaptured)'),
           findsOneWidget,
         );
-
         await tester.ensureVisible(find.text('Marcar como atendida'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Marcar como atendida'));
         await tester.pumpAndSettle();
 
         expect(fakeBackend.sosStatus, 'atendida');
         expect(find.text('Atendida'), findsOneWidget);
 
-        await tester.drag(find.byType(ListView), const Offset(0, -450));
-        await tester.pumpAndSettle();
+        await _scrollUntilBuilt(
+          tester,
+          find.textContaining('Sin consentimiento informado · Coordenadas ocultas'),
+        );
+        expect(
+          find.textContaining('Sin consentimiento informado · Coordenadas ocultas'),
+          findsOneWidget,
+        );
+        expect(find.text('> 2 min'), findsOneWidget);
+
+        await _scrollUntilBuilt(tester, find.text('Registrar separación'));
         await tester.ensureVisible(find.text('Registrar separación'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Registrar separación'));
         await tester.pumpAndSettle();
 
         expect(find.textContaining('INC-001'), findsOneWidget);
-        await tester.drag(find.byType(ListView), const Offset(0, -300));
-        await tester.pumpAndSettle();
+        await _scrollUntilBuilt(tester, find.text('4. Marcar reincorporación'));
         expect(find.text('4. Marcar reincorporación'), findsOneWidget);
 
         await tester.ensureVisible(find.text('4. Marcar reincorporación'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('4. Marcar reincorporación'));
         await tester.pumpAndSettle();
 
@@ -689,14 +733,33 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Finalizar acceso excepcional'), findsNothing);
-        await tester.scrollUntilVisible(
-          find.text("Q'enqo"),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        await _scrollUntilBuilt(tester, find.text('Coordenadas protegidas'));
+        await tester.ensureVisible(find.text('Coordenadas protegidas').first);
+        expect(find.text('Coordenadas protegidas'), findsWidgets);
+        expect(find.text('Marcar mensaje como atendido'), findsOneWidget);
+        expect(find.text('Marcar SOS como atendida'), findsOneWidget);
+        await tester.ensureVisible(find.text('Marcar SOS como atendida'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Marcar SOS como atendida'));
+        await tester.pumpAndSettle();
+        expect(fakeBackend.sosStatus, 'atendida');
+        expect(find.text('Marcar SOS como atendida'), findsNothing);
+        await _scrollUntilBuilt(tester, find.text('Marcar mensaje como atendido'));
+        await tester.ensureVisible(find.text('Marcar mensaje como atendido'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Marcar mensaje como atendido'));
+        await tester.pumpAndSettle();
+        expect(fakeBackend.messageStatus, 'atendida');
+        expect(find.text('Marcar mensaje como atendido'), findsNothing);
+        await _scrollUntilBuilt(tester, find.text("Q'enqo"), step: 600);
         expect(find.text("Q'enqo"), findsOneWidget);
 
         // Sin motivo no habilita el acceso excepcional
+        await _scrollUntilBuilt(
+          tester,
+          find.text('Habilitar acceso excepcional'),
+          step: 600,
+        );
         await tester.ensureVisible(find.text('Habilitar acceso excepcional'));
         await tester.tap(find.text('Habilitar acceso excepcional'));
         await tester.pumpAndSettle();
@@ -734,13 +797,30 @@ void main() {
         );
         expect(find.textContaining('Ana García (T-A2)'), findsOneWidget);
         expect(find.text('Finalizar acceso excepcional'), findsOneWidget);
+        await _scrollUntilBuilt(
+          tester,
+          find.textContaining('Coordenadas: -13.50940, -71.98030'),
+        );
+        await tester.ensureVisible(
+          find.textContaining('Coordenadas: -13.50940, -71.98030').first,
+        );
+        expect(find.textContaining('Coordenadas: -13.50940, -71.98030'), findsWidgets);
+        expect(find.text('Coordenadas protegidas'), findsNothing);
 
+        await _scrollUntilBuilt(
+          tester,
+          find.text('Finalizar acceso excepcional'),
+          step: 600,
+        );
         await tester.ensureVisible(find.text('Finalizar acceso excepcional'));
         await tester.tap(find.text('Finalizar acceso excepcional'));
         await tester.pumpAndSettle();
 
-        await tester.drag(find.byType(ListView), const Offset(0, 450));
-        await tester.pumpAndSettle();
+        await _scrollUntilBuilt(
+          tester,
+          find.text('Acceso a ubicaciones: BLOQUEADO POR DEFECTO'),
+          step: 600,
+        );
         expect(
           find.text('Acceso a ubicaciones: BLOQUEADO POR DEFECTO'),
           findsOneWidget,
@@ -748,6 +828,10 @@ void main() {
         expect(find.text('Finalizar acceso excepcional'), findsNothing);
 
         // Registrar Llegada en Q'enqo (primer botón Llegada)
+        await _scrollUntilBuilt(
+          tester,
+          find.widgetWithText(OutlinedButton, 'Llegada'),
+        );
         final Finder firstArrivalBtn = find.widgetWithText(OutlinedButton, 'Llegada').first;
         await tester.ensureVisible(firstArrivalBtn);
         await tester.tap(firstArrivalBtn);

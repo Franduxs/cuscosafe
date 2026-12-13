@@ -124,6 +124,27 @@ export function openCuscoSafeDb(dbPath) {
 
     CREATE INDEX IF NOT EXISTS idx_sos_tour_id ON sos_events(tour_id);
 
+    CREATE TABLE IF NOT EXISTS tourist_messages (
+      id TEXT PRIMARY KEY,
+      tour_id TEXT NOT NULL,
+      tourist_id TEXT NOT NULL,
+      tourist_name TEXT,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pendiente',
+      created_at TEXT NOT NULL,
+      received_at TEXT NOT NULL,
+      attended_at TEXT,
+      attended_by TEXT,
+      lat REAL,
+      lng REAL,
+      accuracy REAL,
+      was_offline_captured INTEGER NOT NULL DEFAULT 0,
+      extra_json TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_messages_tour_id ON tourist_messages(tour_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_tourist_id ON tourist_messages(tourist_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_status ON tourist_messages(status);
+
     CREATE TABLE IF NOT EXISTS schedules (
       id TEXT PRIMARY KEY,
       tour_id TEXT NOT NULL,
@@ -315,6 +336,28 @@ export function loadStateFromDb(db) {
     };
   });
 
+  const messageRows = db.prepare('SELECT * FROM tourist_messages ORDER BY created_at DESC').all();
+  const messages = messageRows.map((mr) => {
+    const extra = mr.extra_json ? JSON.parse(mr.extra_json) : {};
+    return {
+      ...extra,
+      id: mr.id,
+      tourId: mr.tour_id,
+      touristId: mr.tourist_id,
+      touristName: mr.tourist_name || null,
+      message: mr.message,
+      status: mr.status,
+      createdAt: mr.created_at,
+      receivedAt: mr.received_at,
+      attendedAt: mr.attended_at || null,
+      attendedBy: mr.attended_by || null,
+      lat: mr.lat ?? null,
+      lng: mr.lng ?? null,
+      accuracy: mr.accuracy ?? null,
+      wasOfflineCaptured: Boolean(mr.was_offline_captured)
+    };
+  });
+
   const scheduleRows = db.prepare('SELECT * FROM schedules').all();
   const schedules = scheduleRows.map((sc) => ({
     id: sc.id,
@@ -347,6 +390,7 @@ export function loadStateFromDb(db) {
     tourists,
     reservations,
     sosAlerts: sosEvents,
+    messages,
     incidents,
     schedules,
     exceptionalAccessLogs
@@ -362,6 +406,7 @@ export function persistStateToDb(db, store) {
       DELETE FROM reservations;
       DELETE FROM incidents;
       DELETE FROM sos_events;
+      DELETE FROM tourist_messages;
       DELETE FROM schedules;
       DELETE FROM exceptional_access_logs;
       DELETE FROM tours;
@@ -460,6 +505,30 @@ export function persistStateToDb(db, store) {
           );
         }
       }
+    }
+
+    const insertMessage = db.prepare(`
+      INSERT INTO tourist_messages (
+        id, tour_id, tourist_id, tourist_name, message, status, created_at, received_at,
+        attended_at, attended_by, lat, lng, accuracy, was_offline_captured, extra_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const m of store.messages || []) {
+      const {
+        id, tourId, touristId, touristName, message, status, createdAt, receivedAt,
+        attendedAt, attendedBy, lat, lng, accuracy, wasOfflineCaptured, extra_json, ...rest
+      } = m;
+      insertMessage.run(
+        id, tourId, touristId, touristName || null, message, status || 'pendiente',
+        createdAt || receivedAt || new Date().toISOString(),
+        receivedAt || createdAt || new Date().toISOString(),
+        attendedAt || null, attendedBy || null,
+        typeof lat === 'number' ? lat : null,
+        typeof lng === 'number' ? lng : null,
+        typeof accuracy === 'number' ? accuracy : null,
+        wasOfflineCaptured ? 1 : 0,
+        Object.keys(rest).length ? JSON.stringify(rest) : (extra_json || null)
+      );
     }
 
     const insertIncident = db.prepare(`

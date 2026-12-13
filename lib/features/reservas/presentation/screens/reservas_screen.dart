@@ -100,7 +100,8 @@ class _ReservasScreenState extends State<ReservasScreen> {
   List<SeparationIncident> _incidents = const <SeparationIncident>[];
   List<TouristLiveStatus> _exceptionalTourists = const <TouristLiveStatus>[];
   List<Map<String, dynamic>> _authLogs = const <Map<String, dynamic>>[];
-  List<String> _touristMessages = const <String>[];
+  List<RemoteTouristMessage> _messages = const <RemoteTouristMessage>[];
+  List<RemoteSosAlert> _sosAlerts = const <RemoteSosAlert>[];
 
   @override
   void initState() {
@@ -231,11 +232,15 @@ class _ReservasScreenState extends State<ReservasScreen> {
         })
         .toList();
 
-    final List<String> parsedMessages = rawTourists
-        .whereType<Map>()
-        .where((raw) => (raw['lastMessage']?.toString().trim() ?? '').isNotEmpty)
-        .map((raw) => '${raw['name'] ?? 'Turista'}: "${raw['lastMessage']}"')
-        .toList();
+    final List<RemoteTouristMessage> parsedMessages = data['messages'] is List
+        ? (data['messages'] as List).whereType<Map>().map((m) => RemoteTouristMessage.fromJson(Map<String, dynamic>.from(m))).toList()
+        : rawTourists.whereType<Map>().where((raw) => (raw['lastMessage']?.toString().trim() ?? '').isNotEmpty).map((raw) {
+            final String name = raw['name']?.toString() ?? 'Turista';
+            return RemoteTouristMessage(id: 'legacy-${raw['id'] ?? name}', tourId: _selectedTourId, touristId: raw['id']?.toString() ?? '', touristName: name, message: raw['lastMessage'].toString(), status: 'pendiente', createdAt: DateTime.now());
+          }).toList();
+    final List<RemoteSosAlert> parsedSos = data['sosAlerts'] is List
+        ? (data['sosAlerts'] as List).whereType<Map>().map((a) => RemoteSosAlert.fromJson(Map<String, dynamic>.from(a))).toList()
+        : const <RemoteSosAlert>[];
     final List<Map<String, dynamic>> parsedAuthLogs = data['authLogs'] is List
         ? (data['authLogs'] as List<dynamic>)
             .whereType<Map>()
@@ -245,7 +250,8 @@ class _ReservasScreenState extends State<ReservasScreen> {
 
     setState(() {
       _usingLocalFallback = false;
-      _touristMessages = parsedMessages;
+      _messages = parsedMessages;
+      _sosAlerts = parsedSos;
       if (parsedAuthLogs.isNotEmpty) {
         _authLogs = parsedAuthLogs;
       }
@@ -300,6 +306,107 @@ class _ReservasScreenState extends State<ReservasScreen> {
     final String mm = local.minute.toString().padLeft(2, '0');
     final String ss = local.second.toString().padLeft(2, '0');
     return '$hh:$mm:$ss';
+  }
+
+  Future<void> _attendMessage(String messageId) async {
+    try {
+      await _apiClient.attendTouristMessage(messageId, operatorName: 'Reservas');
+      await _loadReservasState();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo marcar el mensaje como atendido.')),
+      );
+    }
+  }
+
+  Future<void> _attendReservasSos(String sosId) async {
+    try {
+      await _apiClient.attendSos(sosId, operatorName: 'Reservas');
+      await _loadReservasState();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo marcar el SOS como atendida.')),
+      );
+    }
+  }
+
+  Widget _buildMessageAndSosCards() {
+    if (_messages.isEmpty && _sosAlerts.isEmpty) return const SizedBox.shrink();
+
+    Widget buildCoordinates(double? lat, double? lng, int? accuracy) {
+      if (lat == null || lng == null) return const SizedBox.shrink();
+      if (!_exceptionalAccessEnabled) {
+        return const Text('Coordenadas protegidas', style: TextStyle(fontSize: 11, color: AppColors.textSecondary));
+      }
+      return Text(
+        'Coordenadas: ${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}${accuracy != null ? ' \u00b7 \u00b1$accuracy m' : ''}',
+        style: const TextStyle(fontSize: 11, color: AppColors.textPrimary),
+      );
+    }
+
+    return Column(
+      children: [
+        ..._messages.map((message) => _buildReservasEventCard(
+              title: 'Mensaje de turista',
+              touristName: message.touristName,
+              message: message.message,
+              status: message.isAttended ? 'Atendido' : 'Pendiente',
+              capturedAt: message.createdAt,
+              receivedAt: message.receivedAt,
+              coordinates: buildCoordinates(message.lat, message.lng, message.accuracy),
+              buttonLabel: message.isAttended ? null : 'Marcar mensaje como atendido',
+              onAttend: message.isAttended ? null : () => _attendMessage(message.id),
+            )),
+        ..._sosAlerts.map((alert) => _buildReservasEventCard(
+              title: 'Alerta SOS',
+              touristName: alert.touristName,
+              message: alert.message,
+              status: alert.isAttended ? 'Atendida' : 'Pendiente',
+              capturedAt: alert.capturedAt,
+              receivedAt: alert.receivedAt,
+              coordinates: buildCoordinates(alert.lat, alert.lng, alert.accuracy),
+              buttonLabel: alert.isAttended ? null : 'Marcar SOS como atendida',
+              onAttend: alert.isAttended ? null : () => _attendReservasSos(alert.id),
+            )),
+      ],
+    );
+  }
+
+  Widget _buildReservasEventCard({
+    required String title,
+    required String touristName,
+    required String message,
+    required String status,
+    required DateTime capturedAt,
+    required DateTime? receivedAt,
+    required Widget coordinates,
+    required String? buttonLabel,
+    required VoidCallback? onAttend,
+  }) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.cardWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('$title · $touristName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.textPrimary))),
+          Text(status, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11, color: AppColors.textSecondary)),
+        ]),
+        const SizedBox(height: 4),
+        Text(message, style: const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
+        Text('Captura: ${_formatTime(capturedAt)} · Recepción: ${_formatTime(receivedAt)}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        coordinates,
+        if (buttonLabel != null)
+          ElevatedButton(onPressed: onAttend, child: Text(buttonLabel)),
+      ]),
+    );
   }
 
   DateTime _resolveLocalTimestamp(String? rawTime) {
@@ -590,43 +697,8 @@ class _ReservasScreenState extends State<ReservasScreen> {
           ...TourCoordinates.officialComplexes.map(
             (complex) => _buildComplexCard(complex, isTourFinished),
           ),
-          if (_touristMessages.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.cardWhite,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.borderLight, width: 1),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Mensajes recientes de pasajeros',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  ..._touristMessages.map(
-                    (msg) => Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        '• $msg',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          const SizedBox(height: 10),
+          _buildMessageAndSosCards(),
           if (_authLogs.isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(

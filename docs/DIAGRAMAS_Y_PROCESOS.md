@@ -279,3 +279,14 @@ sequenceDiagram
 ```
 
 `shift` (`M`/`T`) representa mañana/tarde y es independiente de `tour_id` (`grupo-a`/`grupo-b`). Las tablas de registros presentan reservas, turistas e incidencias del tour seleccionado; el rol Reservas conserva el aislamiento de coordenadas.
+
+## Flujo de mensaje normal
+
+`mermaid
+flowchart LR
+    T[Turista envía mensaje] --> A[POST /api/tourist/message]
+    A --> P[Evento pendiente en tourist_messages]
+    P --> O[Visible para Técnico y Reservas]
+    O --> R[POST /api/tourist/messages/:id/attend]
+    R --> F[Atendida con hora y operador]
+`

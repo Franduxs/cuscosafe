@@ -58,7 +58,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
   });
 
   it('1. Aislamiento por rol: reservas sin acceso excepcional no recibe coordenadas; technician solo ve su grupo y turistas autorizados', async () => {
-    // Verificar tambiÃ©n prefijo /cuscosafe/api
+    // Verificar también prefijo /cuscosafe/api
     const resReservas = await requestJson(`${ctx.baseUrl}/cuscosafe/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
     assert.equal(resReservas.status, 200);
     assert.equal(resReservas.body.locationsAccessible, false);
@@ -101,7 +101,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(authRes.status, 200);
     assert.equal(authRes.body.consentAuthorized, true);
 
-    // Ahora sÃ­ permite enviar ubicaciÃ³n
+    // Ahora sí permite enviar ubicación
     const okLoc = await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
       method: 'POST',
       body: JSON.stringify({ touristId: 'T-A1', lat: -13.5081, lng: -71.9815, accuracy: 7 })
@@ -117,14 +117,14 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(finishRes.status, 200);
     assert.equal(finishRes.body.tour.status, 'finalizado');
 
-    // Tras finalizar el tour, enviar ubicaciÃ³n debe devolver 403
+    // Tras finalizar el tour, enviar ubicación debe devolver 403
     const afterFinish = await requestJson(`${ctx.baseUrl}/api/tourist/location`, {
       method: 'POST',
       body: JSON.stringify({ touristId: 'T-A1', lat: -13.5082, lng: -71.9814, accuracy: 7 })
     });
     assert.equal(afterFinish.status, 403);
 
-    // TÃ©cnico tampoco debe recibir ubicaciones en vivo tras cierre del tour
+    // Técnico tampoco debe recibir ubicaciones en vivo tras cierre del tour
     const techAfter = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, { headers: authHeaders(ctx.techToken) });
     assert.equal(techAfter.status, 200);
     assert.ok(techAfter.body.tourists.every((t) => t.lastLocation === null));
@@ -162,7 +162,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(tA1.lastLocation.isStale, true);
   });
 
-  it('4. Ciclo SOS completo: creaciÃ³n (enviada_recibida) -> atenciÃ³n (atendida)', async () => {
+  it('4. Ciclo SOS completo: creación (enviada_recibida) -> atención (atendida)', async () => {
     const oldCapture = new Date(Date.now() - 90_000).toISOString();
     const sosCreate = await requestJson(`${ctx.baseUrl}/api/sos`, {
       method: 'POST',
@@ -174,7 +174,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
         accuracy: 8,
         capturedAt: oldCapture,
         offlineCaptured: true,
-        message: 'Necesito asistencia cerca de SacsayhuamÃ¡n'
+        message: 'Necesito asistencia cerca de Sacsayhuamán'
       })
     });
     assert.equal(sosCreate.status, 201);
@@ -208,11 +208,11 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(schedRes.body.tour.currentPointId, 'qoricancha');
     assert.ok(schedRes.body.tour.checkpoints.qoricancha.arrivalAt);
 
-    // TÃ©cnico crea incidencia y escala a Reservas
+    // Técnico crea incidencia y escala a Reservas
     const incCreate = await requestJson(`${ctx.baseUrl}/api/incidents`, {
       method: 'POST',
       headers: authHeaders(ctx.techToken),
-      body: JSON.stringify({ tourId: 'grupo-a', touristId: 'T-A3', note: 'No respondiÃ³ en punto de encuentro' })
+      body: JSON.stringify({ tourId: 'grupo-a', touristId: 'T-A3', note: 'No respondió en punto de encuentro' })
     });
     assert.equal(incCreate.status, 201);
     const incId = incCreate.body.incident.id;
@@ -249,7 +249,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(enableAcc.status, 200);
     assert.equal(enableAcc.body.tour.exceptionalAccess.active, true);
 
-    // Ahora Reservas sÃ­ recibe coordenadas de turistas autorizados
+    // Ahora Reservas sí recibe coordenadas de turistas autorizados
     const resWithAccess = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
     assert.equal(resWithAccess.status, 200);
     assert.equal(resWithAccess.body.locationsAccessible, true);
@@ -271,7 +271,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     const tA2After = resAfterDisable.body.tourists.find((t) => t.id === 'T-A2');
     assert.equal(tA2After.lastLocation, undefined);
 
-    // ReincorporaciÃ³n
+    // Reincorporación
     const reinc = await requestJson(`${ctx.baseUrl}/api/incidents/${encodeURIComponent(incId)}/step`, {
       method: 'POST',
       headers: authHeaders(ctx.techToken),
@@ -281,8 +281,8 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(reinc.body.incident.status, 'reincorporado');
   });
 
-  it('6. RegresiÃ³n seguridad y contratos: estÃ¡ticos bloqueados, redirect /cuscosafe, availableTours.tourName, payload JSON y prototype lookup', async () => {
-    // 6.1 Archivos/directorios bloqueados sin importar mayÃºsculas/minÃºsculas
+  it('6. Regresión seguridad y contratos: estáticos bloqueados, redirect /cuscosafe, availableTours.tourName, payload JSON y prototype lookup', async () => {
+    // 6.1 Archivos/directorios bloqueados sin importar mayúsculas/minúsculas
     const blockedServer = await fetch(`${ctx.baseUrl}/cuscosafe/Server.js`);
     assert.equal(blockedServer.status, 404);
     const blockedTest = await fetch(`${ctx.baseUrl}/cuscosafe/Test/server.test.mjs`);
@@ -290,12 +290,12 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     const blockedHidden = await fetch(`${ctx.baseUrl}/cuscosafe/.env`);
     assert.equal(blockedHidden.status, 404);
 
-    // 6.2 RedirecciÃ³n estricta /cuscosafe -> /cuscosafe/
+    // 6.2 Redirección estricta /cuscosafe -> /cuscosafe/
     const redirRes = await fetch(`${ctx.baseUrl}/cuscosafe?role=tourist`, { redirect: 'manual' });
     assert.ok(redirRes.status === 308 || redirRes.status === 302);
     assert.equal(redirRes.headers.get('location'), '/cuscosafe/?role=tourist');
 
-    // EstÃ¡ticos pÃºblicos vÃ¡lidos funcionan bajo /cuscosafe/
+    // Estáticos públicos válidos funcionan bajo /cuscosafe/
     const okIndex = await fetch(`${ctx.baseUrl}/cuscosafe/`);
     assert.equal(okIndex.status, 200);
     const okIcon = await fetch(`${ctx.baseUrl}/cuscosafe/icons/icon-192.png`);
@@ -348,7 +348,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(batchTooLarge.status, 400);
   });
 
-  it('7. Persistencia SQLite y endpoint /api/metrics sin exposiciÃ³n de coordenadas', async () => {
+  it('7. Persistencia SQLite y endpoint /api/metrics sin exposición de coordenadas', async () => {
     await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
       method: 'POST',
       body: JSON.stringify({ touristId: 'T-A1', authorized: true })
@@ -370,7 +370,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
       body: JSON.stringify({
         touristId: 'T-A1',
         tourId: 'grupo-a',
-        message: 'Prueba mÃ©tricas SQLite',
+        message: 'Prueba métricas SQLite',
         lat: -13.5085,
         lng: -71.9819
       })
@@ -382,7 +382,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
       method: 'POST',
       headers: authHeaders(ctx.techToken),
       body: JSON.stringify({
-        attendedBy: 'TÃ©cnico QA'
+        attendedBy: 'Técnico QA'
       })
     });
     assert.equal(attendRes.status, 200);
@@ -401,7 +401,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     }
   });
 
-  it('8. AutenticaciÃ³n de operadores: 401 sin token, 403 rol incorrecto, login/me/logout', async () => {
+  it('8. Autenticación de operadores: 401 sin token, 403 rol incorrecto, login/me/logout', async () => {
     const noAuthState = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`);
     assert.equal(noAuthState.status, 401);
 
@@ -437,8 +437,8 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(meAfterLogout.status, 401);
   });
 
-  it('9. Escenario Plaza Regocijo: auditorÃ­a de login, mensaje de pasajero y aislamiento por grupos', async () => {
-    // Turista T-A1 en Plaza Regocijo envÃ­a mensaje "No me ubico" junto con su ubicaciÃ³n
+  it('9. Escenario Plaza Regocijo: auditoría de login, mensaje de pasajero y aislamiento por grupos', async () => {
+    // Turista T-A1 en Plaza Regocijo envía mensaje "No me ubico" junto con su ubicación
     await requestJson(`${ctx.baseUrl}/api/tourist/consent`, {
       method: 'POST',
       body: JSON.stringify({ touristId: 'T-A1', authorized: true })
@@ -456,7 +456,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(msgRes.status, 200);
     assert.equal(msgRes.body.lastMessage, 'No me ubico, estoy cerca de Plaza Regocijo y no encuentro al grupo');
 
-    // TÃ©cnico de Grupo A inicia sesiÃ³n (queda registrado)
+    // Técnico de Grupo A inicia sesión (queda registrado)
     const loginGroupA = await requestJson(`${ctx.baseUrl}/api/auth/login`, {
       method: 'POST',
       body: JSON.stringify({ username: 'tecnico-a', password: 'CuscoTechA2026!' })
@@ -482,7 +482,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     });
     assert.equal(deniedB.status, 403);
 
-    // AuditorÃ­a /api/auth/logs contiene el inicio de sesiÃ³n de tecnico-a
+    // Auditoría /api/auth/logs contiene el inicio de sesión de tecnico-a
     const logsRes = await requestJson(`${ctx.baseUrl}/api/auth/logs?limit=10`, {
       headers: authHeaders(ctx.resToken)
     });
@@ -490,7 +490,72 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.ok(logsRes.body.logs.some((l) => l.username === 'tecnico-a' && l.action === 'login_success'));
   });
 
-  it('10. Registros de reservas: creaciÃ³n multi turista, validaciÃ³n, aislamiento y consulta', async () => {
+  it('Mensajes normales: persistencia, privacidad por rol y atención de Reservas', async () => {
+    const created = await requestJson(`${ctx.baseUrl}/api/tourist/message`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A2', message: 'Necesito ayuda con mi reserva', lat: -13.5082, lng: -71.9814, accuracy: 9 })
+    });
+    assert.equal(created.status, 200);
+    const messageId = created.body.messageEvent.id;
+    assert.equal(created.body.messageEvent.status, 'pendiente');
+
+    const techState = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, { headers: authHeaders(ctx.techToken) });
+    assert.equal(techState.status, 200);
+    assert.equal(techState.body.messages[0].id, messageId);
+    assert.equal(typeof techState.body.messages[0].lat, 'number');
+
+    const reservasState = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
+    assert.equal(reservasState.status, 200);
+    assert.equal(reservasState.body.messages[0].id, messageId);
+    assert.equal(reservasState.body.messages[0].lat, null);
+    assert.equal(reservasState.body.messages[0].lng, null);
+
+    const attended = await requestJson(`${ctx.baseUrl}/api/tourist/messages/${encodeURIComponent(messageId)}/attend`, {
+      method: 'POST', headers: authHeaders(ctx.resToken), body: JSON.stringify({})
+    });
+    assert.equal(attended.status, 200);
+    assert.equal(attended.body.message.status, 'atendida');
+    assert.equal(attended.body.message.attendedBy, 'reservas');
+    const updatedState = await requestJson(`${ctx.baseUrl}/api/state?role=reservas&tourId=grupo-a`, { headers: authHeaders(ctx.resToken) });
+    assert.equal(updatedState.body.messages[0].status, 'atendida');
+
+    const missing = await requestJson(`${ctx.baseUrl}/api/tourist/messages/MSG-INEXISTENTE/attend`, {
+      method: 'POST', headers: authHeaders(ctx.resToken), body: JSON.stringify({})
+    });
+    assert.equal(missing.status, 404);
+    const unauthenticated = await requestJson(`${ctx.baseUrl}/api/tourist/messages/${encodeURIComponent(messageId)}/attend`, {
+      method: 'POST', body: JSON.stringify({})
+    });
+    assert.ok([401, 403].includes(unauthenticated.status));
+  });
+
+  it('Mensajes sin consentimiento no almacenan coordenadas; Reservas puede atender SOS', async () => {
+    const created = await requestJson(`${ctx.baseUrl}/api/tourist/message`, {
+      method: 'POST',
+      body: JSON.stringify({ touristId: 'T-A1', message: 'Estoy perdido', lat: -13.5169, lng: -71.9799, accuracy: 5 })
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.body.messageEvent.lat, null);
+    assert.equal(created.body.messageEvent.lng, null);
+    const techState = await requestJson(`${ctx.baseUrl}/api/state?role=technician&tourId=grupo-a`, { headers: authHeaders(ctx.techToken) });
+    const message = techState.body.messages.find((item) => item.id === created.body.messageEvent.id && item.touristId === 'T-A1');
+    assert.ok(message);
+    assert.equal(message.lat, null);
+    assert.equal(message.lng, null);
+
+    const sos = await requestJson(`${ctx.baseUrl}/api/sos`, {
+      method: 'POST', body: JSON.stringify({ touristId: 'T-A2', message: 'SOS de prueba', capturedAt: new Date().toISOString() })
+    });
+    assert.equal(sos.status, 201);
+    const attended = await requestJson(`${ctx.baseUrl}/api/sos/${encodeURIComponent(sos.body.alert.id)}/attend`, {
+      method: 'POST', headers: authHeaders(ctx.resToken), body: JSON.stringify({})
+    });
+    assert.equal(attended.status, 200);
+    assert.equal(attended.body.alert.status, 'atendida');
+    assert.equal(attended.body.alert.attendedBy, 'reservas');
+  });
+
+  it('10. Registros de reservas: creación multi turista, validación, aislamiento y consulta', async () => {
     const payload = {
       tourId: 'grupo-a', tourType: 'City Tour VR', schedule: '08:30', shift: 'M', hotel: 'Hotel Cusco', meetingPoint: 'Plaza de Armas', notes: 'Llegar 10 minutos antes',
       tourists: [
@@ -548,7 +613,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
   it('11. Persistencia de reservas, incidencias y campos de tour tras reinicio SQLite', async () => {
     const payload = {
       tourId: 'grupo-a', tourType: 'City Tour VR', schedule: '09:15', shift: 'T', hotel: 'Hostal Prueba', meetingPoint: 'Plaza de Armas',
-      tourists: [{ name: 'Reserva Persistente', passportNumber: 'PERSIST1' }, { name: 'AcompaÃ±ante', passportNumber: 'PERSIST2' }]
+      tourists: [{ name: 'Reserva Persistente', passportNumber: 'PERSIST1' }, { name: 'Acompañante', passportNumber: 'PERSIST2' }]
     };
     const created = await requestJson(`${ctx.baseUrl}/api/reservas/registros`, {
       method: 'POST', headers: authHeaders(ctx.resToken), body: JSON.stringify(payload)
@@ -578,10 +643,10 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(typeof state.body.tour.checkpoints, 'object');
   });
 
-  it('12. Autoregistro pÃºblico, lÃ­mites, validaciÃ³n y pasaporte enmascarado para Turista', async () => {
+  it('12. Autoregistro público, límites, validación y pasaporte enmascarado para Turista', async () => {
     const payload = {
       tourId: 'grupo-a', tourType: 'City Tour VR', schedule: '08:30', shift: 'M', hotel: 'Hotel Cusco', meetingPoint: 'Plaza de Armas', notes: 'Reserva public',
-      tourists: [{ name: 'Titular PÃºblico', passportNumber: 'PUBLIC9876' }, { name: 'AcompaÃ±ante PÃºblico', passportNumber: 'PUBLIC9877' }]
+      tourists: [{ name: 'Titular Público', passportNumber: 'PUBLIC9876' }, { name: 'Acompañante Público', passportNumber: 'PUBLIC9877' }]
     };
     const created = await requestJson(`${ctx.baseUrl}/api/public/reservas/registros`, { method: 'POST', body: JSON.stringify(payload) });
     assert.equal(created.status, 201);
@@ -605,7 +670,7 @@ describe('CuscoSafe REST API y reglas de la tesis', () => {
     assert.equal(noTokenRecords.status, 401);
     const touristState = await requestJson(`${ctx.baseUrl}/api/state?role=tourist&touristId=${encodeURIComponent(created.body.tourists[0].id)}`);
     assert.equal(touristState.status, 200);
-    assert.ok(touristState.body.tourist.passportNumber.startsWith('â€¢â€¢â€¢â€¢'));
+    assert.ok(touristState.body.tourist.passportNumber.startsWith('••••'));
     assert.ok(!JSON.stringify(touristState.body).includes('PUBLIC9876'));
     assert.equal('reservations' in touristState.body, false);
     assert.equal('incidents' in touristState.body, false);

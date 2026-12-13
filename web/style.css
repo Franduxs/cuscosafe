@@ -1483,3 +1483,6 @@ textarea.form-input {
   min-height: 88px;
   resize: vertical;
 }
+
+.message-pending { border-color: var(--color-warning, #D97706); border-left: 3px solid var(--color-warning, #D97706); }
+.protected-coordinates-note { margin: 6px 0 0; color: var(--color-text-muted); font-size: 11px; }

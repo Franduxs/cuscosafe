@@ -90,3 +90,7 @@ flutter analyze
 flutter test
 flutter build apk --release --no-tree-shake-icons
 ```
+
+### Mensajes y SOS
+
+Técnico y Reservas pueden marcar como atendidos los mensajes normales de pasajeros y las alertas SOS. En Reservas, las coordenadas permanecen restringidas salvo que el acceso excepcional esté activo.

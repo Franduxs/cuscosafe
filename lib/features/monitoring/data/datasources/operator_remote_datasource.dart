@@ -88,6 +88,30 @@ class RemoteSosAlert {
   }
 }
 
+class RemoteTouristMessage {
+  final String id, tourId, touristId, touristName, message, status;
+  final DateTime createdAt;
+  final DateTime? receivedAt, attendedAt;
+  final String? attendedBy;
+  final double? lat, lng;
+  final int? accuracy;
+  final bool wasOfflineCaptured;
+
+  const RemoteTouristMessage({required this.id, required this.tourId, required this.touristId, required this.touristName, required this.message, required this.status, required this.createdAt, this.receivedAt, this.attendedAt, this.attendedBy, this.lat, this.lng, this.accuracy, this.wasOfflineCaptured = false});
+  bool get isAttended => status == 'atendida';
+  bool get hasCoordinates => lat != null && lng != null;
+
+  factory RemoteTouristMessage.fromJson(Map<String, dynamic> json) => RemoteTouristMessage(
+    id: json['id']?.toString() ?? 'MSG', tourId: json['tourId']?.toString() ?? '',
+    touristId: json['touristId']?.toString() ?? '', touristName: json['touristName']?.toString() ?? 'Turista',
+    message: json['message']?.toString() ?? '', status: json['status']?.toString() ?? 'pendiente',
+    createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ?? DateTime.now(),
+    receivedAt: DateTime.tryParse(json['receivedAt']?.toString() ?? ''), attendedAt: DateTime.tryParse(json['attendedAt']?.toString() ?? ''),
+    attendedBy: json['attendedBy']?.toString(), lat: (json['lat'] as num?)?.toDouble(), lng: (json['lng'] as num?)?.toDouble(),
+    accuracy: (json['accuracy'] as num?)?.round(), wasOfflineCaptured: json['wasOfflineCaptured'] == true,
+  );
+}
+
 class IncidentStepRecord {
   final String step;
   final String label;
@@ -180,6 +204,7 @@ class TechnicianRemoteState {
   final List<TourSummaryOption> availableTours;
   final List<TouristLiveStatus> tourists;
   final List<RemoteSosAlert> sosAlerts;
+  final List<RemoteTouristMessage> messages;
   final List<SeparationIncident> incidents;
 
   const TechnicianRemoteState({
@@ -193,6 +218,7 @@ class TechnicianRemoteState {
     required this.availableTours,
     required this.tourists,
     required this.sosAlerts,
+    this.messages = const <RemoteTouristMessage>[],
     required this.incidents,
   });
 
@@ -212,6 +238,9 @@ class TechnicianRemoteState {
         : const [];
     final List<dynamic> rawIncidents = json['incidents'] is List
         ? json['incidents'] as List<dynamic>
+        : const [];
+    final List<dynamic> rawMessages = json['messages'] is List
+        ? json['messages'] as List<dynamic>
         : const [];
 
     final String tourStatus = tour['status']?.toString() ?? 'activo';
@@ -296,7 +325,7 @@ class TechnicianRemoteState {
       tourId: tour['id']?.toString() ?? 'grupo-a',
       tourName: tour['tourName']?.toString() ?? tour['name']?.toString() ?? 'City Tour VR',
       groupLabel: tour['groupLabel']?.toString() ?? 'Grupo A',
-      technicianName: tour['technicianName']?.toString() ?? 'Técnico',
+      technicianName: tour['technicianName']?.toString() ?? 'T\u00e9cnico',
       guideName: tour['guideName']?.toString() ?? 'Guía',
       tourStatus: tourStatus,
       currentPointName: tour['currentPointName']?.toString() ?? 'Sin registrar',
@@ -306,6 +335,7 @@ class TechnicianRemoteState {
           .toList(),
       tourists: tourists,
       sosAlerts: sosAlerts,
+      messages: rawMessages.whereType<Map>().map((m) => RemoteTouristMessage.fromJson(Map<String, dynamic>.from(m))).toList(),
       incidents: rawIncidents
           .whereType<Map>()
           .map((i) => SeparationIncident.fromJson(Map<String, dynamic>.from(i)))
@@ -331,9 +361,14 @@ class OperatorRemoteDatasource {
 
   Future<void> attendSosAlert(
     String sosId, {
-    String technicianName = 'Técnico',
+    String technicianName = 'T\u00e9cnico',
+    String? operatorName,
   }) async {
-    await _apiClient.attendSos(sosId, technicianName: technicianName);
+    await _apiClient.attendSos(sosId, technicianName: technicianName, operatorName: operatorName);
+  }
+
+  Future<void> attendTouristMessage(String messageId, {String technicianName = 'T\u00e9cnico'}) async {
+    await _apiClient.attendTouristMessage(messageId, operatorName: technicianName);
   }
 
   Future<SeparationIncident> createIncident({

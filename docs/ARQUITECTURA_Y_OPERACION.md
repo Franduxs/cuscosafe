@@ -124,3 +124,7 @@ La base de datos se inicializa con `PRAGMA journal_mode = WAL;` y `PRAGMA foreig
    ```bash
    pm2 restart cuscosafe-web
    ```
+
+## Mensajes de pasajeros y permisos
+
+La tabla `tourist_messages` conserva mensajes normales, estado, tiempos de envío/recepción/atención y operador. POST /api/tourist/message crea el evento pendiente; POST /api/tourist/messages/:id/attend y POST /api/sos/:id/attend permiten a Técnico y Reservas registrar la atención. Reservas recibe coordenadas únicamente con acceso excepcional activo; por defecto se mantienen restringidas.

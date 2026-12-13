@@ -66,6 +66,7 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
 
   late List<TouristLiveStatus> _tourists;
   List<RemoteSosAlert> _sosAlerts = const <RemoteSosAlert>[];
+  List<RemoteTouristMessage> _messages = const <RemoteTouristMessage>[];
   List<SeparationIncident> _incidents = const <SeparationIncident>[];
   List<Map<String, dynamic>> _authLogs = const <Map<String, dynamic>>[];
 
@@ -215,6 +216,7 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
         }
         _tourists = state.tourists;
         _sosAlerts = state.sosAlerts;
+        _messages = state.messages;
         _incidents = state.incidents;
         if (_tourists.isNotEmpty &&
             !_tourists.any((t) => t.userId == _selectedIncidentTouristId)) {
@@ -235,6 +237,16 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  Future<void> _attendMessage(String messageId) async {
+    try {
+      await _datasource.attendTouristMessage(messageId, technicianName: _technicianName);
+      await _loadRemoteState();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se pudo marcar el mensaje como atendido.')));
     }
   }
 
@@ -447,6 +459,8 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
           _buildMapContainer(isTourFinished),
           const SizedBox(height: 8),
           _buildSosAlertsSection(),
+          const SizedBox(height: 8),
+          _buildMessagesSection(),
           const SizedBox(height: 8),
           _buildTouristsListSection(isTourFinished),
           const SizedBox(height: 8),
@@ -876,6 +890,36 @@ class _TourOperatorMapScreenState extends State<TourOperatorMapScreen> {
             }),
         ],
       ),
+    );
+  }
+
+  Widget _buildMessagesSection() {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: AppColors.cardWhite, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.borderLight)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('Mensajes de turistas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppColors.textPrimary)),
+          Text('${_messages.length} total', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        ]),
+        const SizedBox(height: 6),
+        if (_messages.isEmpty) const Text('No hay mensajes de turistas.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+        ..._messages.map((message) => Container(
+          margin: const EdgeInsets.only(bottom: 6), padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(8), border: Border.all(color: message.isAttended ? AppColors.borderLight : AppColors.primaryTerracotta)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [Expanded(child: Text('${message.touristName} (${message.id})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))), Text(message.isAttended ? 'Atendido' : 'Pendiente', style: TextStyle(fontWeight: FontWeight.w700, color: message.isAttended ? AppColors.statusSafe : AppColors.primaryTerracotta))]),
+            Text(message.message, style: const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
+            Text('Captura: ${_formatTime(message.createdAt)} \u00b7 Recepci\u00f3n: ${_formatTime(message.receivedAt)}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            if (message.hasCoordinates) ...[
+              Text('Coordenadas: ${message.lat!.toStringAsFixed(5)}, ${message.lng!.toStringAsFixed(5)}${message.accuracy != null ? ' \u00b7 \u00b1${message.accuracy} m' : ''}', style: const TextStyle(fontSize: 11, color: AppColors.textPrimary)),
+              TextButton.icon(onPressed: () => _mapController.move(LatLng(message.lat!, message.lng!), 16), icon: const Icon(Icons.map_outlined, size: 16), label: const Text('Ver mensaje en mapa')),
+            ],
+            if (message.wasOfflineCaptured) const Text('Capturado sin conexi\u00f3n', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.corporateSlate)),
+            if (!message.isAttended) ElevatedButton(onPressed: () => _attendMessage(message.id), child: const Text('Marcar mensaje como atendido')),
+          ]),
+        )),
+      ]),
     );
   }
 
