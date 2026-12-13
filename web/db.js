@@ -48,6 +48,7 @@ export function openCuscoSafeDb(dbPath) {
       shift TEXT NOT NULL,
       hotel TEXT,
       meeting_point TEXT,
+      notes TEXT,
       status TEXT NOT NULL DEFAULT 'activa',
       created_by TEXT,
       created_at TEXT NOT NULL,
@@ -180,6 +181,7 @@ export function openCuscoSafeDb(dbPath) {
   ensureColumn('tours', 'finished_at', 'TEXT');
   ensureColumn('tours', 'current_point_id', 'TEXT');
   ensureColumn('tours', 'checkpoints_json', 'TEXT');
+  ensureColumn('reservations', 'notes', 'TEXT');
   ensureColumn('tourists', 'reservation_id', 'TEXT');
   ensureColumn('tourists', 'passport_number', 'TEXT');
   ensureColumn('tourists', 'phone', 'TEXT');
@@ -268,6 +270,7 @@ export function loadStateFromDb(db) {
     shift: rv.shift,
     hotel: rv.hotel || null,
     meetingPoint: rv.meeting_point || null,
+    notes: rv.notes || null,
     status: rv.status || 'activa',
     createdBy: rv.created_by || null,
     createdAt: rv.created_at,
@@ -393,10 +396,10 @@ export function persistStateToDb(db, store) {
 
     const insertReservation = db.prepare(`
       INSERT INTO reservations (
-        id, tour_id, tour_type, schedule, shift, hotel, meeting_point,
+        id, tour_id, tour_type, schedule, shift, hotel, meeting_point, notes,
         status, created_by, created_at, updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const rv of store.reservations || []) {
       insertReservation.run(
@@ -407,6 +410,7 @@ export function persistStateToDb(db, store) {
         rv.shift,
         rv.hotel || null,
         rv.meetingPoint || null,
+        rv.notes || null,
         rv.status || 'activa',
         rv.createdBy || null,
         rv.createdAt,

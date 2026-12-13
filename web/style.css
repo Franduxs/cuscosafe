@@ -1470,3 +1470,16 @@ a:focus-visible {
     justify-self: start;
   }
 }
+
+.registration-panel {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+.registration-notes {
+  grid-column: 1 / -1;
+}
+textarea.form-input {
+  min-height: 88px;
+  resize: vertical;
+}

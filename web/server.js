@@ -1,4 +1,4 @@
-import http from 'http';
+﻿import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -67,29 +67,29 @@ export const PICKUP_POINT = {
 };
 
 export const TOUR_POINTS = [
-  { id: 'qenqo', order: 1, name: "Q'enqo", lat: -13.5091, lng: -71.9708, category: 'Complejo Arqueológico' },
-  { id: 'tambomachay', order: 2, name: 'Tambomachay', lat: -13.4803, lng: -71.9672, category: 'Complejo Arqueológico' },
-  { id: 'pucapucara', order: 3, name: 'Puca Pucara', lat: -13.4832, lng: -71.9616, category: 'Complejo Arqueológico' },
-  { id: 'sacsayhuaman', order: 4, name: 'Sacsayhuamán', lat: -13.5080, lng: -71.9816, category: 'Complejo Arqueológico' },
-  { id: 'sancristobal', order: 5, name: 'San Cristóbal', lat: -13.5133, lng: -71.9806, category: 'Mirador / Templo' },
-  { id: 'plaza_armas', order: 6, name: 'Plaza de Armas', lat: -13.5160, lng: -71.9788, category: 'Centro Histórico' },
+  { id: 'qenqo', order: 1, name: "Q'enqo", lat: -13.5091, lng: -71.9708, category: 'Complejo ArqueolÃ³gico' },
+  { id: 'tambomachay', order: 2, name: 'Tambomachay', lat: -13.4803, lng: -71.9672, category: 'Complejo ArqueolÃ³gico' },
+  { id: 'pucapucara', order: 3, name: 'Puca Pucara', lat: -13.4832, lng: -71.9616, category: 'Complejo ArqueolÃ³gico' },
+  { id: 'sacsayhuaman', order: 4, name: 'SacsayhuamÃ¡n', lat: -13.5080, lng: -71.9816, category: 'Complejo ArqueolÃ³gico' },
+  { id: 'sancristobal', order: 5, name: 'San CristÃ³bal', lat: -13.5133, lng: -71.9806, category: 'Mirador / Templo' },
+  { id: 'plaza_armas', order: 6, name: 'Plaza de Armas', lat: -13.5160, lng: -71.9788, category: 'Centro HistÃ³rico' },
   { id: 'pampa_castillo', order: 7, name: 'Pampa del Castillo', lat: -13.5191, lng: -71.9767, category: 'Tramo Urbano' },
-  { id: 'qoricancha', order: 8, name: 'Qoricancha', lat: -13.5204, lng: -71.9754, category: 'Complejo Arqueológico' }
+  { id: 'qoricancha', order: 8, name: 'Qoricancha', lat: -13.5204, lng: -71.9754, category: 'Complejo ArqueolÃ³gico' }
 ];
 
 export const AGENCY_OFFICE = {
   name: 'EPG YUYARIY S.A.C.',
   ruc: '20614359863',
-  address: 'Av. El Sol 627-A int. 201, Centro Histórico, Cusco',
+  address: 'Av. El Sol 627-A int. 201, Centro HistÃ³rico, Cusco',
   lat: -13.5186,
   lng: -71.9772
 };
 
 const INCIDENT_STEPS = {
-  detectada: 'Incidencia de separación registrada',
+  detectada: 'Incidencia de separaciÃ³n registrada',
   contacto_intentado: 'Intento de llamada / WhatsApp realizado',
-  busqueda_presencial: 'Búsqueda presencial iniciada (guía permanece con el grupo)',
-  escalada_reservas: 'Incidencia escalada al Área de Reservas',
+  busqueda_presencial: 'BÃºsqueda presencial iniciada (guÃ­a permanece con el grupo)',
+  escalada_reservas: 'Incidencia escalada al Ãrea de Reservas',
   reincorporado: 'Turista reincorporado al grupo'
 };
 
@@ -123,11 +123,11 @@ export function buildDefaultState(nowDate = new Date()) {
     tours: {
       'grupo-a': {
         id: 'grupo-a',
-        name: 'City Tour VR — Grupo A',
+        name: 'City Tour VR â€” Grupo A',
         tourName: 'City Tour VR',
         groupLabel: 'Grupo A',
         technicianName: 'Carlos Quispe',
-        guideName: 'Lucía Condori',
+        guideName: 'LucÃ­a Condori',
         status: 'activo',
         startedAt: isoAgo(80),
         finishedAt: null,
@@ -144,10 +144,10 @@ export function buildDefaultState(nowDate = new Date()) {
       },
       'grupo-b': {
         id: 'grupo-b',
-        name: 'City Tour VR — Grupo B',
+        name: 'City Tour VR â€” Grupo B',
         tourName: 'City Tour VR',
         groupLabel: 'Grupo B',
-        technicianName: 'Marco Huamán',
+        technicianName: 'Marco HuamÃ¡n',
         guideName: 'Rosa Mamani',
         status: 'activo',
         startedAt: isoAgo(100),
@@ -182,7 +182,7 @@ export function buildDefaultState(nowDate = new Date()) {
         id: 'T-A2',
         tourId: 'grupo-a',
         reservationId: null,
-        name: 'Ana García',
+        name: 'Ana GarcÃ­a',
         passportNumber: null,
         phone: '+51 984 111 202',
         isLead: false,
@@ -220,7 +220,7 @@ export function buildDefaultState(nowDate = new Date()) {
         id: 'T-A4',
         tourId: 'grupo-a',
         reservationId: null,
-        name: 'Sofía Torres',
+        name: 'SofÃ­a Torres',
         passportNumber: null,
         phone: '+51 984 111 204',
         isLead: false,
@@ -292,12 +292,12 @@ function parseJsonBody(req) {
       try {
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          reject(Object.assign(new Error('Se esperaba un objeto JSON válido'), { statusCode: 400 }));
+          reject(Object.assign(new Error('Se esperaba un objeto JSON vÃ¡lido'), { statusCode: 400 }));
           return;
         }
         resolve(parsed);
       } catch {
-        reject(Object.assign(new Error('JSON inválido'), { statusCode: 400 }));
+        reject(Object.assign(new Error('JSON invÃ¡lido'), { statusCode: 400 }));
       }
     });
     req.on('error', reject);
@@ -391,19 +391,19 @@ function validateReservationTourists(rawTourists, existingReservationTourists = 
   const validated = [];
   for (const item of rawTourists) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      return { error: 'Formato de turista inválido.' };
+      return { error: 'Formato de turista invÃ¡lido.' };
     }
     const name = typeof item.name === 'string' ? item.name.trim() : '';
     const passportNumber = typeof item.passportNumber === 'string' ? item.passportNumber.trim() : '';
     const rawPhone = item.phone === undefined || item.phone === null ? '' : String(item.phone).trim();
     if (!name || name.length > 120) {
-      return { error: 'Cada turista requiere nombre válido (1 a 120 caracteres).' };
+      return { error: 'Cada turista requiere nombre vÃ¡lido (1 a 120 caracteres).' };
     }
     if (!passportNumber || passportNumber.length > 40) {
-      return { error: 'Cada turista requiere número de pasaporte válido (1 a 40 caracteres).' };
+      return { error: 'Cada turista requiere nÃºmero de pasaporte vÃ¡lido (1 a 40 caracteres).' };
     }
     if (rawPhone.length > 40) {
-      return { error: 'El teléfono del turista no debe superar 40 caracteres.' };
+      return { error: 'El telÃ©fono del turista no debe superar 40 caracteres.' };
     }
     const passportKey = passportNumber.toUpperCase();
     if (seenPassports.has(passportKey)) {
@@ -647,29 +647,36 @@ function buildRoleState(store, { role, tourId, touristId, nowDate }) {
 function maskPassportNumber(value) {
   if (!value) return null;
   const passport = String(value);
-  return passport.length <= 4 ? '••••' : `••••${passport.slice(-4)}`;
+  return passport.length <= 4 ? 'â€¢â€¢â€¢â€¢' : `â€¢â€¢â€¢â€¢${passport.slice(-4)}`;
 }
 
 function createReservation(store, body, createdBy, getNow, persistState) {
   const tour = getTour(store, body.tourId);
   if (!tour) return { statusCode: 404, payload: { error: 'Tour no encontrado.' } };
   const tourType = typeof body.tourType === 'string' ? body.tourType.trim() : '';
-  if (!tourType || tourType.length > 120) return { statusCode: 400, payload: { error: 'Tipo de tour inválido (1 a 120 caracteres).' } };
+  if (!tourType || tourType.length > 120) return { statusCode: 400, payload: { error: 'Tipo de tour invÃ¡lido (1 a 120 caracteres).' } };
   const schedule = typeof body.schedule === 'string' ? body.schedule.trim() : '';
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) return { statusCode: 400, payload: { error: 'Horario inválido. Use formato HH:mm (00:00-23:59).' } };
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) return { statusCode: 400, payload: { error: 'Horario invÃ¡lido. Use formato HH:mm (00:00-23:59).' } };
   const shift = typeof body.shift === 'string' ? body.shift.trim() : '';
-  if (shift !== 'M' && shift !== 'T') return { statusCode: 400, payload: { error: 'Turno inválido. Use M (Mañana) o T (Tarde).' } };
+  if (shift !== 'M' && shift !== 'T') return { statusCode: 400, payload: { error: 'Turno invÃ¡lido. Use M (MaÃ±ana) o T (Tarde).' } };
   const hotel = typeof body.hotel === 'string' ? body.hotel.trim() : '';
-  if (!hotel || hotel.length > 160) return { statusCode: 400, payload: { error: 'Hotel o alojamiento requerido (máximo 160 caracteres).' } };
-  const rawMeetingPoint = body.meetingPoint === undefined || body.meetingPoint === null ? '' : typeof body.meetingPoint === 'string' ? body.meetingPoint.trim() : null;
-  if (rawMeetingPoint === null || rawMeetingPoint.length > 160) return { statusCode: 400, payload: { error: 'Punto de encuentro inválido (máximo 160 caracteres).' } };
+  if (!hotel || hotel.length > 160) return { statusCode: 400, payload: { error: 'Hotel o alojamiento requerido (mÃ¡ximo 160 caracteres).' } };
+  const rawMeetingPoint = typeof body.meetingPoint === 'string' ? body.meetingPoint.trim() : '';
+  if (!rawMeetingPoint || rawMeetingPoint.length > 160) return { statusCode: 400, payload: { error: 'Punto de encuentro requerido (máximo 160 caracteres).' } };
+  let notes = null;
+  if (body.notes !== undefined && body.notes !== null) {
+    if (typeof body.notes !== 'string') return { statusCode: 400, payload: { error: 'Observaciones inválidas (máximo 500 caracteres).' } };
+    const trimmedNotes = body.notes.trim();
+    if (trimmedNotes.length > 500) return { statusCode: 400, payload: { error: 'Observaciones inválidas (máximo 500 caracteres).' } };
+    notes = trimmedNotes || null;
+  }
   const validatedResult = validateReservationTourists(body.tourists);
   if (validatedResult.error) return { statusCode: 400, payload: { error: validatedResult.error } };
 
   const nowIso = getNow().toISOString();
   const reservation = {
     id: generateUniqueId('RES-', store.reservations), tourId: tour.id, tourType, schedule, shift, hotel,
-    meetingPoint: rawMeetingPoint || null, status: 'activa', createdBy, createdAt: nowIso, updatedAt: nowIso
+    meetingPoint: rawMeetingPoint, notes, status: 'activa', createdBy, createdAt: nowIso, updatedAt: nowIso
   };
   const createdTourists = [];
   for (let i = 0; i < validatedResult.tourists.length; i++) {
@@ -733,7 +740,7 @@ export function createAppServer(options = {}) {
       return normalizeStore(fromDb);
     }
 
-    // Migración automática desde JSON legado si la DB está vacía
+    // MigraciÃ³n automÃ¡tica desde JSON legado si la DB estÃ¡ vacÃ­a
     try {
       if (fs.existsSync(dataFile)) {
         const raw = fs.readFileSync(dataFile, 'utf-8');
@@ -758,12 +765,12 @@ export function createAppServer(options = {}) {
   function requireOperatorAuth(req, res, allowedRoles) {
     const token = extractBearerToken(req);
     if (!token) {
-      sendJson(res, 401, { error: 'Autenticación requerida.' });
+      sendJson(res, 401, { error: 'AutenticaciÃ³n requerida.' });
       return null;
     }
     const session = getOperatorSession(db, token, getNow().toISOString());
     if (!session) {
-      sendJson(res, 401, { error: 'Sesión inválida o expirada.' });
+      sendJson(res, 401, { error: 'SesiÃ³n invÃ¡lida o expirada.' });
       return null;
     }
     if (Array.isArray(allowedRoles) && !allowedRoles.includes(session.role)) {
@@ -808,7 +815,7 @@ export function createAppServer(options = {}) {
           userAgent,
           createdAt
         });
-        return sendJson(res, 401, { error: 'Usuario o contraseña incorrectos.' });
+        return sendJson(res, 401, { error: 'Usuario o contraseÃ±a incorrectos.' });
       }
       const token = crypto.randomBytes(24).toString('hex');
       const expiresAt = new Date(now.getTime() + 12 * 60 * 60 * 1000).toISOString();
@@ -860,7 +867,7 @@ export function createAppServer(options = {}) {
     if (method === 'GET' && pathname === '/api/state') {
       const role = urlObj.searchParams.get('role') || 'tourist';
       if (!['tourist', 'technician', 'reservas'].includes(role)) {
-        return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
+        return sendJson(res, 400, { error: 'Rol invÃ¡lido. Use tourist, technician o reservas.' });
       }
       let operatorSession = null;
       if (role === 'technician' || role === 'reservas') {
@@ -897,7 +904,7 @@ export function createAppServer(options = {}) {
     if (method === 'GET' && pathname === '/api/metrics') {
       const role = urlObj.searchParams.get('role') || 'technician';
       if (!['tourist', 'technician', 'reservas'].includes(role)) {
-        return sendJson(res, 400, { error: 'Rol inválido. Use tourist, technician o reservas.' });
+        return sendJson(res, 400, { error: 'Rol invÃ¡lido. Use tourist, technician o reservas.' });
       }
       let operatorSession = null;
       if (role === 'technician' || role === 'reservas') {
@@ -958,7 +965,7 @@ export function createAppServer(options = {}) {
       const tour = getTour(store, tourist.tourId);
       if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
       if (!tourist.consentAuthorized) {
-        return sendJson(res, 403, { error: 'Ubicación no autorizada por el turista.' });
+        return sendJson(res, 403, { error: 'UbicaciÃ³n no autorizada por el turista.' });
       }
       if (tour.status === 'finalizado') {
         return sendJson(res, 403, { error: 'El tour ha finalizado; seguimiento detenido.' });
@@ -969,7 +976,7 @@ export function createAppServer(options = {}) {
         : [{ lat: body.lat, lng: body.lng, accuracy: body.accuracy, capturedAt: body.capturedAt, message: body.message }];
 
       if (rawPoints.length === 0 || rawPoints.length > 100) {
-        return sendJson(res, 400, { error: 'El lote debe contener entre 1 y 100 puntos de ubicación.' });
+        return sendJson(res, 400, { error: 'El lote debe contener entre 1 y 100 puntos de ubicaciÃ³n.' });
       }
 
       const serverNow = getNow();
@@ -981,17 +988,17 @@ export function createAppServer(options = {}) {
 
       for (const pt of rawPoints) {
         if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
-          return sendJson(res, 400, { error: 'Formato de punto de ubicación inválido.' });
+          return sendJson(res, 400, { error: 'Formato de punto de ubicaciÃ³n invÃ¡lido.' });
         }
         const lat = Number(pt.lat);
         const lng = Number(pt.lng);
         const accuracy = pt.accuracy !== undefined && pt.accuracy !== null ? Math.round(Number(pt.accuracy)) : 10;
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-          return sendJson(res, 400, { error: 'Coordenadas lat/lng inválidas.' });
+          return sendJson(res, 400, { error: 'Coordenadas lat/lng invÃ¡lidas.' });
         }
         const capturedAt = sanitizeTimeInput(pt.capturedAt, serverNow);
         if (!capturedAt) {
-          return sendJson(res, 400, { error: 'capturedAt inválido.' });
+          return sendJson(res, 400, { error: 'capturedAt invÃ¡lido.' });
         }
         const ptMsg = typeof pt.message === 'string' && pt.message.trim()
           ? pt.message.trim().slice(0, 240)
@@ -1037,7 +1044,7 @@ export function createAppServer(options = {}) {
       }
       const message = typeof body.message === 'string' ? body.message.trim().slice(0, 240) : '';
       if (!message) {
-        return sendJson(res, 400, { error: 'Debe ingresar un mensaje para la agencia/guía.' });
+        return sendJson(res, 400, { error: 'Debe ingresar un mensaje para la agencia/guÃ­a.' });
       }
       const serverNow = getNow();
       const receivedAt = serverNow.toISOString();
@@ -1076,13 +1083,13 @@ export function createAppServer(options = {}) {
       const tour = getTour(store, requestedTourId);
       if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
       if (tour.status === 'finalizado') {
-        return sendJson(res, 409, { error: 'El tour ya finalizó.' });
+        return sendJson(res, 409, { error: 'El tour ya finalizÃ³.' });
       }
 
       const serverNow = getNow();
       const receivedAt = serverNow.toISOString();
       const capturedAt = sanitizeTimeInput(body.capturedAt, serverNow);
-      if (!capturedAt) return sendJson(res, 400, { error: 'capturedAt inválido.' });
+      if (!capturedAt) return sendJson(res, 400, { error: 'capturedAt invÃ¡lido.' });
 
       const lat = body.lat !== null && body.lat !== undefined && Number.isFinite(Number(body.lat))
         ? Number(body.lat)
@@ -1131,7 +1138,7 @@ export function createAppServer(options = {}) {
       const tour = getTour(store, alert.tourId);
       const techName = typeof body.technicianName === 'string' && body.technicianName.trim()
         ? body.technicianName.trim().slice(0, 120)
-        : tour?.technicianName || 'Técnico acompañante';
+        : tour?.technicianName || 'TÃ©cnico acompaÃ±ante';
       alert.status = 'atendida';
       alert.attendedAt = getNow().toISOString();
       alert.attendedBy = techName;
@@ -1184,7 +1191,7 @@ export function createAppServer(options = {}) {
       const body = await parseJsonBody(req);
       const step = body.step;
       if (typeof step !== 'string' || !Object.hasOwn(INCIDENT_STEPS, step) || step === 'detectada') {
-        return sendJson(res, 400, { error: 'Paso de incidencia inválido.' });
+        return sendJson(res, 400, { error: 'Paso de incidencia invÃ¡lido.' });
       }
 
       const nowIso = getNow().toISOString();
@@ -1214,7 +1221,7 @@ export function createAppServer(options = {}) {
       const tour = getTour(store, body.tourId);
       if (!tour) return sendJson(res, 404, { error: 'Tour no encontrado.' });
       const timestamp = sanitizeTimeInput(body.time, getNow());
-      if (!timestamp) return sendJson(res, 400, { error: 'Hora de registro inválida.' });
+      if (!timestamp) return sendJson(res, 400, { error: 'Hora de registro invÃ¡lida.' });
 
       const action = body.action;
       if (action === 'start') {
@@ -1223,7 +1230,7 @@ export function createAppServer(options = {}) {
         tour.finishedAt = null;
       } else if (action === 'arrival' || action === 'departure') {
         if (typeof body.pointId !== 'string' || !Object.hasOwn(tour.checkpoints, body.pointId)) {
-          return sendJson(res, 400, { error: 'Complejo del itinerario inválido.' });
+          return sendJson(res, 400, { error: 'Complejo del itinerario invÃ¡lido.' });
         }
         if (action === 'arrival') {
           tour.checkpoints[body.pointId].arrivalAt = timestamp;
@@ -1239,7 +1246,7 @@ export function createAppServer(options = {}) {
           tour.exceptionalAccess.endedAt = timestamp;
         }
       } else {
-        return sendJson(res, 400, { error: 'Acción de horario inválida.' });
+        return sendJson(res, 400, { error: 'AcciÃ³n de horario invÃ¡lida.' });
       }
 
       persistState(store);
@@ -1269,7 +1276,7 @@ export function createAppServer(options = {}) {
       const retryAfter = checkPublicReservationRateLimit(req, getNow().getTime());
       if (retryAfter) {
         res.writeHead(429, { 'Content-Type': 'application/json; charset=UTF-8', 'Cache-Control': 'no-store', 'Retry-After': String(retryAfter) });
-        return res.end(JSON.stringify({ error: 'Límite de solicitudes excedido. Intente nuevamente más tarde.' }));
+        return res.end(JSON.stringify({ error: 'LÃ­mite de solicitudes excedido. Intente nuevamente mÃ¡s tarde.' }));
       }
       const body = await parseJsonBody(req);
       const result = createReservation(store, body, 'autoregistro', getNow, persistState);
@@ -1336,7 +1343,7 @@ export function createAppServer(options = {}) {
 
       if (body.action === 'enable') {
         if (tour.status === 'finalizado') {
-          return sendJson(res, 409, { error: 'El tour está finalizado; no procede acceso excepcional.' });
+          return sendJson(res, 409, { error: 'El tour estÃ¡ finalizado; no procede acceso excepcional.' });
         }
         const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
         const inc = typeof body.incidentId === 'string' && body.incidentId
@@ -1348,7 +1355,7 @@ export function createAppServer(options = {}) {
         }
         const authorizedBy = typeof body.authorizedBy === 'string' && body.authorizedBy.trim()
           ? body.authorizedBy.trim().slice(0, 120)
-          : 'Área de Reservas';
+          : 'Ãrea de Reservas';
         tour.exceptionalAccess = {
           active: true,
           reason: effectiveReason,
@@ -1364,7 +1371,7 @@ export function createAppServer(options = {}) {
           endedAt: nowIso
         };
       } else {
-        return sendJson(res, 400, { error: 'Acción de acceso excepcional inválida.' });
+        return sendJson(res, 400, { error: 'AcciÃ³n de acceso excepcional invÃ¡lida.' });
       }
 
       persistState(store);

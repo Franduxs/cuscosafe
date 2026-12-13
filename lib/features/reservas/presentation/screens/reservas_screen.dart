@@ -7,6 +7,7 @@ import '../../../../core/network/cuscosafe_api_client.dart';
 import '../../../../core/widgets/oracle_sync_banner.dart';
 import '../../../monitoring/data/datasources/operator_remote_datasource.dart';
 import '../../../monitoring/domain/entities/tourist_live_status.dart';
+import '../widgets/reservation_registration_form.dart';
 
 /// Registro horario de llegada y salida en cada complejo del City Tour.
 class ComplexScheduleRecord {
@@ -69,6 +70,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
   DateTime? _tourStartedAt;
   DateTime? _tourFinishedAt;
   bool _usingLocalFallback = false;
+  bool _showRegistrationForm = false;
   Map<String, dynamic>? _oracleMetrics;
 
   List<TourSummaryOption> _availableTours = const <TourSummaryOption>[
@@ -530,6 +532,23 @@ class _ReservasScreenState extends State<ReservasScreen> {
           ),
           const SizedBox(height: 10),
           _buildTourControlCard(isTourFinished),
+          const SizedBox(height: 10),
+          Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
+            onPressed: () => setState(() => _showRegistrationForm = !_showRegistrationForm),
+            icon: const Icon(Icons.group_add),
+            label: const Text('Registrar reserva'),
+          )),
+          if (_showRegistrationForm) ReservationRegistrationForm(
+            availableTours: _availableTours.map((tour) => <String, dynamic>{'id': tour.id, 'name': tour.name, 'groupLabel': tour.groupLabel, 'tourName': tour.tourName}).toList(),
+            initialTourId: _selectedTourId,
+            apiClient: _apiClient,
+            onSaved: (response) async {
+              final dynamic reservation = response['reservation'];
+              final String reservationId = reservation is Map ? (reservation['id']?.toString() ?? '?') : '?';
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reserva $reservationId registrada.')));
+              await _loadReservasState();
+            },
+          ),
           const SizedBox(height: 10),
           _buildIncidentsCard(),
           const SizedBox(height: 10),

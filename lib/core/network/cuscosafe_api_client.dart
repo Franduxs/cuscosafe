@@ -351,7 +351,8 @@ class CuscosafeApiClient {
     required String schedule,
     required String shift,
     required String hotel,
-    String? meetingPoint,
+    required String meetingPoint,
+    String? notes,
     required List<Map<String, dynamic>> tourists,
   }) {
     return _request(
@@ -363,8 +364,8 @@ class CuscosafeApiClient {
         'schedule': schedule,
         'shift': shift,
         'hotel': hotel,
-        if (meetingPoint != null && meetingPoint.trim().isNotEmpty)
-          'meetingPoint': meetingPoint.trim(),
+        'meetingPoint': meetingPoint.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         'tourists': tourists.map((tourist) {
           final Map<String, dynamic> payload = Map<String, dynamic>.from(tourist);
           final dynamic phone = payload['phone'];

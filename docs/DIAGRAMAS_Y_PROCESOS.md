@@ -248,7 +248,7 @@ sequenceDiagram
     participant API as POST /api/reservas/registros
     participant DB as SQLite
 
-    R->>UI: Elige grupo A/B, tour, horario, turno, hotel y pasajeros
+    R->>UI: Elige grupo A/B, tour, horario, turno, hotel, punto de encuentro y observaciones opcionales
     UI->>API: Envía reserva y lista de 1 a 20 turistas
     API->>API: Valida campos y pasaportes únicos en el grupo
     API->>DB: Guarda reserva y turistas en una transacción
@@ -258,24 +258,24 @@ sequenceDiagram
     UI->>API: GET /api/state para refrescar la vista
 ```
 
-### Autoregistro público desde la vista Turista
+### Registro público de reserva desde Reservas
+
+El formulario aparece en un panel inline de Reservas; la vista Turista ya no presenta el formulario.
 
 ```mermaid
 sequenceDiagram
-    actor T as Turista
-    participant UI as Vista Turista / modal compartido
+    actor R as Reservas
+    participant UI as Panel inline en Reservas
     participant API as POST /api/public/reservas/registros
     participant DB as SQLite
-    T->>UI: Completa titular y acompañantes (1 a 20)
-    UI->>API: Envía reserva sin token de operador
-    API->>API: Valida tour, horario, turno, alojamiento y pasaportes únicos
+    R->>UI: Completa reserva, punto de encuentro y observaciones opcionales
+    UI->>API: Env?a reserva y 1 a 20 turistas
+    API->>API: Valida horario, punto requerido (máximo 160), notas opcionales (máximo 500) y pasaportes únicos
     API->>API: Limita 5 solicitudes/minuto y 30/hora por cliente
     API->>DB: Guarda reserva (created_by=autoregistro) y turistas
-    DB-->>API: Confirma transacción
+    DB-->>API: Confirma transacci?n
     API-->>UI: Devuelve reserva y turistas creados (201)
-    UI->>UI: Selecciona el titular y refresca su ficha
-    Note over UI,API: GET /api/state de Turista solo entrega pasaporte enmascarado (•••• + últimos 4); no incluye reservas ni incidencias
-    Note over API: Al exceder límites responde 429 con Retry-After
+    Note over API: Al exceder l?mites responde 429 con Retry-After
 ```
 
 `shift` (`M`/`T`) representa mañana/tarde y es independiente de `tour_id` (`grupo-a`/`grupo-b`). Las tablas de registros presentan reservas, turistas e incidencias del tour seleccionado; el rol Reservas conserva el aislamiento de coordenadas.

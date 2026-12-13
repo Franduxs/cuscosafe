@@ -15,14 +15,14 @@ void main() {
       });
       await client.registerPublicReservation(
         tourId: 'grupo-a', tourType: 'City Tour', schedule: '08:30', shift: 'M', hotel: 'Hotel Cusco',
-        meetingPoint: ' ', tourists: <Map<String, dynamic>>[
+        meetingPoint: 'Plaza de Armas', notes: ' ', tourists: <Map<String, dynamic>>[
           <String, dynamic>{'name': 'Ana', 'passportNumber': 'P1', 'phone': ''},
         ],
       );
       expect(method, 'POST');
       expect(uri!.path, '/cuscosafe/api/public/reservas/registros');
       expect(body, <String, dynamic>{
-        'tourId': 'grupo-a', 'tourType': 'City Tour', 'schedule': '08:30', 'shift': 'M', 'hotel': 'Hotel Cusco',
+        'tourId': 'grupo-a', 'tourType': 'City Tour', 'schedule': '08:30', 'shift': 'M', 'hotel': 'Hotel Cusco', 'meetingPoint': 'Plaza de Armas',
         'tourists': <Map<String, dynamic>>[<String, dynamic>{'name': 'Ana', 'passportNumber': 'P1'}],
       });
     });

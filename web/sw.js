@@ -1,13 +1,13 @@
-const CACHE_NAME = 'cuscosafe-v18';
+const CACHE_NAME = 'cuscosafe-v19';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './pwa.js',
-  './style.css?v=20261212-v18',
-  './app.js?v=20261212-v18',
-  './pwa.js?v=20261212-v18',
+  './style.css?v=20261212-v19',
+  './app.js?v=20261212-v19',
+  './pwa.js?v=20261212-v19',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

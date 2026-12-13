@@ -15,7 +15,7 @@
 
   <!-- Leaflet 2D (OpenStreetMap) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css?v=20261212-v18">
+  <link rel="stylesheet" href="style.css?v=20261212-v19">
 </head>
 <body>
   <!-- Header -->
@@ -58,7 +58,7 @@
             <span class="eyebrow">Rol: Turista</span>
             <h2 class="card-title" id="t-tour-name">City Tour VR</h2>
           </div>
-          <div class="header-actions-inline"><span id="t-tour-status-badge" class="status-pill status-active">Activo</span><button type="button" id="btn-open-registration-tourist" class="btn btn-primary btn-sm">Registrar turista(s)</button></div>
+          <div class="header-actions-inline"><span id="t-tour-status-badge" class="status-pill status-active">Activo</span></div>
         </div>
 
         <div class="tourist-selector-row">
@@ -449,11 +449,24 @@
         </div>
       </article>
 
-      <!-- Acceso compacto al registro de Reservas -->
       <article class="card card-span-2" data-admin-section="registros">
         <div class="card-header-row">
-          <div><h3 class="section-title">Registro de reservas y turistas</h3><p class="muted-small">Cree una reserva para el titular y sus acompañantes.</p></div>
-          <button type="button" id="btn-open-registration-reservas" class="btn btn-primary">Registrar turista(s)</button>
+          <div><h3 class="section-title">Registro de reservas y turistas</h3><p class="muted-small">Cree una reserva para el titular y sus acompa&ntilde;antes.</p></div>
+          <button type="button" id="btn-toggle-registration-reservas" class="btn btn-primary" aria-expanded="false" aria-controls="registration-panel">Registrar reserva</button>
+        </div>
+        <div id="registration-panel" class="registration-panel hidden">
+          <div class="form-grid-2">
+            <div class="form-row"><label for="reg-tour-select" class="field-label">Grupo operativo:</label><select id="reg-tour-select" class="form-select"></select></div>
+            <div class="form-row"><label for="reg-tour-type" class="field-label">Tipo de tour:</label><input type="text" id="reg-tour-type" class="form-input" list="reg-tour-type-options" placeholder="Ej. City Tour VR" maxlength="120"><datalist id="reg-tour-type-options"><option value="City Tour VR"></option><option value="Valle Sagrado"></option><option value="Maras y Moray"></option></datalist></div>
+            <div class="form-row"><label for="reg-schedule" class="field-label">Horario (HH:mm):</label><input type="time" id="reg-schedule" class="form-input tabular-nums"></div>
+            <div class="form-row"><label for="reg-shift" class="field-label">Turno (M / T):</label><select id="reg-shift" class="form-select"><option value="M">Ma&ntilde;ana (M)</option><option value="T">Tarde (T)</option></select></div>
+            <div class="form-row"><label for="reg-hotel" class="field-label">Hotel o alojamiento:</label><input type="text" id="reg-hotel" class="form-input" placeholder="Nombre del hotel o alojamiento" maxlength="160"></div>
+            <div class="form-row"><label for="reg-meeting-point" class="field-label">Punto de encuentro:</label><input type="text" id="reg-meeting-point" class="form-input" placeholder="Ingrese el punto de encuentro" maxlength="160"></div>
+            <div class="form-row registration-notes"><label for="reg-notes" class="field-label">Observaciones (opcional)</label><textarea id="reg-notes" class="form-input" maxlength="500" rows="3"></textarea></div>
+          </div>
+          <div class="reg-tourists-header"><span class="field-label">Turistas de la reserva (el primero es titular)</span><button type="button" id="btn-add-reg-tourist" class="btn btn-outline btn-sm">Agregar persona</button></div>
+          <div id="reg-tourists-list" class="stack-list"></div>
+          <div class="btn-pair" style="margin-top: 12px;"><button type="button" id="btn-save-registration" class="btn btn-primary">Guardar reserva</button><button type="button" id="btn-reset-registration" class="btn btn-outline">Limpiar</button><button type="button" id="btn-close-registration" class="btn btn-outline">Cerrar</button></div>
         </div>
       </article>
 
@@ -482,6 +495,7 @@
                 <th>Hotel</th>
                 <th>Punto de encuentro</th>
                 <th>Turistas</th>
+                <th>Observaciones</th>
                 <th>Estado</th>
                 <th>Creado</th>
               </tr>
@@ -576,23 +590,6 @@
     </section>
   </main>
 
-  <div id="tourist-registration-modal" class="modal-backdrop modal-hidden" role="dialog" aria-modal="true" aria-labelledby="tourist-registration-title">
-    <div class="modal-card registration-modal-card">
-      <div class="card-header-row"><h2 id="tourist-registration-title" class="modal-title">Registrar reserva y turista(s)</h2><button type="button" id="btn-close-registration-x" class="btn-xs" aria-label="Cerrar">×</button></div>
-      <div class="form-grid-2">
-        <div class="form-row"><label for="reg-tour-select" class="field-label">Grupo operativo:</label><select id="reg-tour-select" class="form-select"></select></div>
-        <div class="form-row"><label for="reg-tour-type" class="field-label">Tipo de tour:</label><input type="text" id="reg-tour-type" class="form-input" list="reg-tour-type-options" placeholder="Ej. City Tour VR" maxlength="120"><datalist id="reg-tour-type-options"><option value="City Tour VR"></option><option value="Valle Sagrado"></option><option value="Maras y Moray"></option></datalist></div>
-        <div class="form-row"><label for="reg-schedule" class="field-label">Horario (HH:mm):</label><input type="time" id="reg-schedule" class="form-input tabular-nums"></div>
-        <div class="form-row"><label for="reg-shift" class="field-label">Turno (M / T):</label><select id="reg-shift" class="form-select"><option value="M">Mañana (M)</option><option value="T">Tarde (T)</option></select></div>
-        <div class="form-row"><label for="reg-hotel" class="field-label">Hotel o alojamiento:</label><input type="text" id="reg-hotel" class="form-input" placeholder="Nombre del hotel o alojamiento" maxlength="160"></div>
-        <div class="form-row"><label for="reg-meeting-point" class="field-label">Punto de encuentro (opcional):</label><input type="text" id="reg-meeting-point" class="form-input" placeholder="Vacío = sin punto definido" maxlength="160"></div>
-      </div>
-      <div class="reg-tourists-header"><span class="field-label">Turistas de la reserva (el primero es titular)</span><button type="button" id="btn-add-reg-tourist" class="btn btn-outline btn-sm">Agregar persona</button></div>
-      <div id="reg-tourists-list" class="stack-list"></div>
-      <div class="btn-pair" style="margin-top: 12px;"><button type="button" id="btn-save-registration" class="btn btn-primary">Guardar reserva</button><button type="button" id="btn-reset-registration" class="btn btn-outline">Limpiar</button><button type="button" id="btn-cancel-registration" class="btn btn-outline">Ahora no</button></div>
-    </div>
-  </div>
-  <!-- Modal Confirmación SOS (Evitar toques accidentales) -->
   <div id="sos-confirm-modal" class="modal-backdrop modal-hidden" role="dialog" aria-modal="true" aria-labelledby="sos-modal-title">
     <div class="modal-card">
       <h2 id="sos-modal-title" class="modal-title">Confirmar Solicitud SOS</h2>
@@ -725,7 +722,7 @@
   </nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="pwa.js?v=20261212-v18"></script>
-  <script src="app.js?v=20261212-v18"></script>
+  <script src="pwa.js?v=20261212-v19"></script>
+  <script src="app.js?v=20261212-v19"></script>
 </body>
 </html>

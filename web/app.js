@@ -1267,6 +1267,7 @@ function resetRegistrationForm() {
   const shiftEl = document.getElementById('reg-shift');
   const hotelEl = document.getElementById('reg-hotel');
   const meetingEl = document.getElementById('reg-meeting-point');
+  const notesEl = document.getElementById('reg-notes');
   const list = document.getElementById('reg-tourists-list');
 
   if (tourTypeEl) tourTypeEl.value = '';
@@ -1274,6 +1275,7 @@ function resetRegistrationForm() {
   if (shiftEl) shiftEl.value = 'M';
   if (hotelEl) hotelEl.value = '';
   if (meetingEl) meetingEl.value = '';
+  if (notesEl) notesEl.value = '';
   if (list) {
     list.innerHTML = '';
     addRegTouristRow();
@@ -1287,6 +1289,7 @@ async function saveRegistration() {
   const shift = document.getElementById('reg-shift')?.value || '';
   const hotel = (document.getElementById('reg-hotel')?.value || '').trim();
   const meetingPoint = (document.getElementById('reg-meeting-point')?.value || '').trim();
+  const notes = (document.getElementById('reg-notes')?.value || '').trim();
 
   if (!tourId) {
     showBanner('Seleccione un grupo operativo.');
@@ -1308,8 +1311,13 @@ async function saveRegistration() {
     showBanner('Ingrese el hotel o alojamiento (máximo 160 caracteres).');
     return;
   }
-  if (meetingPoint.length > 160) {
-    showBanner('El punto de encuentro no debe superar 160 caracteres.');
+  if (!meetingPoint || meetingPoint.length > 160) {
+    showBanner('Ingrese un punto de encuentro (m?ximo 160 caracteres).');
+    return;
+  }
+
+  if (notes.length > 500) {
+    showBanner('Las observaciones no deben superar 500 caracteres.');
     return;
   }
 
@@ -1359,19 +1367,14 @@ async function saveRegistration() {
         schedule,
         shift,
         hotel,
-        meetingPoint: meetingPoint || undefined,
+        meetingPoint,
+        ...(notes ? { notes } : {}),
         tourists
       })
     });
     showBanner(`Reserva ${res.reservation.id} guardada con ${res.tourists.length} turista(s).`);
     resetRegistrationForm();
-    closeModal('tourist-registration-modal');
-    markRegistrationDismissed();
-    if (appState.role === 'tourist' && res.tourists?.[0]?.id) {
-      appState.touristId = res.tourists[0].id;
-      const touristSelect = document.getElementById('t-tourist-select');
-      if (touristSelect) touristSelect.value = appState.touristId;
-    }
+    setRegistrationPanelOpen(false);
     await refreshState(true);
   } catch (err) {
     showBanner(err.message);
@@ -1395,7 +1398,7 @@ function renderRegistrosView(data) {
   const resTbody = document.getElementById('reg-reservations-tbody');
   if (resTbody) {
     if (!reservations.length) {
-      resTbody.innerHTML = `<tr><td colspan="9" class="muted-small">No hay reservas registradas para este grupo.</td></tr>`;
+      resTbody.innerHTML = `<tr><td colspan="10" class="muted-small">No hay reservas registradas para este grupo.</td></tr>`;
     } else {
       resTbody.innerHTML = reservations
         .map((r) => {
@@ -1410,6 +1413,7 @@ function renderRegistrosView(data) {
               <td>${escapeHtml(r.hotel || '—')}</td>
               <td>${escapeHtml(r.meetingPoint || 'Sin definir')}</td>
               <td>${touristCount}</td>
+              <td>${escapeHtml(r.notes || '\u2014')}</td>
               <td>${escapeHtml(r.status || 'activa')}</td>
               <td>${escapeHtml(formatTime(r.createdAt))}</td>
             </tr>`;
@@ -1510,11 +1514,18 @@ function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
   modal.classList.add('modal-hidden');
-  if (modalId === 'tourist-registration-modal') markRegistrationDismissed();
   if (appState.activeModalTrigger && document.body.contains(appState.activeModalTrigger)) {
     appState.activeModalTrigger.focus();
   }
   appState.activeModalTrigger = null;
+}
+
+function setRegistrationPanelOpen(open) {
+  const panel = document.getElementById('registration-panel');
+  const button = document.getElementById('btn-toggle-registration-reservas');
+  if (!panel || !button) return;
+  panel.classList.toggle('hidden', !open);
+  button.setAttribute('aria-expanded', String(open));
 }
 
 function populateRegistrationTours(tours, preferredTourId) {
@@ -1526,15 +1537,7 @@ function populateRegistrationTours(tours, preferredTourId) {
   ).join('');
   if (previous && tours.some((tour) => tour.id === previous)) select.value = previous;
   else if (preferredTourId && tours.some((tour) => tour.id === preferredTourId)) select.value = preferredTourId;
-  else if (appState.role === 'tourist' && appState.serverState?.tour?.id && tours.some((tour) => tour.id === appState.serverState.tour.id)) select.value = appState.serverState.tour.id;
-}
 
-function markRegistrationDismissed() {
-  try { sessionStorage.setItem('cuscosafe-registration-dismissed', '1'); } catch { /* almacenamiento no disponible */ }
-}
-
-function wasRegistrationDismissed() {
-  try { return sessionStorage.getItem('cuscosafe-registration-dismissed') === '1'; } catch { return true; }
 }
 
 function updateReservasTimeModeUI() {
@@ -1672,12 +1675,8 @@ function bindEvents() {
     closeModal('connectivity-modal');
   });
 
-  ['btn-open-registration-tourist', 'btn-open-registration-reservas'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('click', () => openModal('tourist-registration-modal'));
-  });
-  ['btn-close-registration-x', 'btn-cancel-registration'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('click', () => closeModal('tourist-registration-modal'));
-  });
+  document.getElementById('btn-toggle-registration-reservas')?.addEventListener('click', () => setRegistrationPanelOpen(document.getElementById('registration-panel')?.classList.contains('hidden')));
+  document.getElementById('btn-close-registration')?.addEventListener('click', () => setRegistrationPanelOpen(false));
 
   document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
     backdrop.addEventListener('click', (e) => {
@@ -2090,7 +2089,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   updateNetworkUI();
   refreshState(true);
-  if (appState.role === 'tourist' && !wasRegistrationDismissed()) openModal('tourist-registration-modal');
   startTickers();
 });
 

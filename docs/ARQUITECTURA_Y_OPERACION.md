@@ -43,7 +43,7 @@ La base de datos se inicializa con `PRAGMA journal_mode = WAL;` y `PRAGMA foreig
 | Tabla | Propósito | Campos Clave |
 | :--- | :--- | :--- |
 | `tours` | Catálogo, grupo operativo y estado de tours | `id`, `name`, `tour_name`, `group_label`, `guide_name`, `technician_name`, `started_at`, `finished_at`, `current_point_id`, `checkpoints_json`, `status` |
-| `reservations` | Reservas comerciales con turno aparte del grupo operativo | `id`, `tour_id`, `tour_type`, `schedule`, `shift`, `hotel`, `meeting_point`, `status`, `created_by`, `created_at`, `updated_at` |
+| `reservations` | Reservas comerciales con turno aparte del grupo operativo | `id`, `tour_id`, `tour_type`, `schedule`, `shift`, `hotel`, `meeting_point` (obligatorio, 1-160), `notes` (opcional, hasta 500), `status`, `created_by`, `created_at`, `updated_at` |
 | `tourists` | Turistas asociados a un tour y opcionalmente a una reserva | `id`, `tour_id`, `reservation_id`, `name`, `passport_number`, `phone`, `is_lead`, `consent_authorized`, `last_location_json` |
 | `incidents` | Seguimiento de separación y reincorporación de turistas | `id`, `tour_id`, `tourist_id`, `status`, `current_step`, `guide_with_group`, `notes`, `steps_json`, fechas |
 | `locations_history` | Historial de coordenadas GPS reportadas | `id`, `tour_id`, `tourist_id`, `lat`, `lng`, `accuracy`, `captured_at`, `received_at` |
@@ -84,7 +84,7 @@ La base de datos se inicializa con `PRAGMA journal_mode = WAL;` y `PRAGMA foreig
 - No expone telemetría granular ni acciones operativas exclusivas del rol **Técnico** (como atención directa de alertas SOS en mapa de campo).
 - La vista de registros incluye datos de reserva y turistas, junto con incidencias; las coordenadas siguen ocultas salvo el acceso excepcional existente.
 - El estado público del rol Turista ofrece solo el catálogo básico de tours y la ficha activa; el pasaporte aparece enmascarado (`••••` o `••••` más los últimos cuatro caracteres), sin exponer colecciones de reservas ni incidencias.
-- Desde Turista el autoregistro abre un modal compartido con Reservas. Al guardar, la ficha selecciona al titular recién creado.
+- El formulario de registro se muestra en un panel inline dentro de Reservas; Turista ya no muestra el formulario.
 
 ---
 

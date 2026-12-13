@@ -4,6 +4,7 @@ import 'package:cuscosafe/features/emergency/presentation/widgets/sos_one_touch_
 import 'package:cuscosafe/features/monitoring/data/datasources/operator_remote_datasource.dart';
 import 'package:cuscosafe/features/monitoring/presentation/screens/tour_operator_map_screen.dart';
 import 'package:cuscosafe/features/reservas/presentation/screens/reservas_screen.dart';
+import 'package:cuscosafe/features/reservas/presentation/widgets/reservation_registration_form.dart';
 import 'package:cuscosafe/features/tour_guide/presentation/screens/tourist_home_screen.dart';
 import 'package:cuscosafe/features/tracking/data/datasources/sync_dispatcher.dart';
 import 'package:cuscosafe/features/tracking/presentation/services/location_tracking_service.dart';
@@ -384,31 +385,17 @@ void main() {
       },
     );
 
-    testWidgets('abre registro público y valida campos obligatorios', (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(412, 860);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() { tester.view.resetPhysicalSize(); tester.view.resetDevicePixelRatio(); });
-      final fakeBackend = _FakeBackend();
-      final apiClient = fakeBackend.createClient();
-      final trackingService = LocationTrackingService(positionResolver: () async => null);
-      final syncDispatcher = SyncDispatcher(apiClient: apiClient, enableConnectivityListener: false);
-      await tester.pumpWidget(MultiProvider(
-        providers: [
-          ChangeNotifierProvider<LocationTrackingService>.value(value: trackingService),
-          ChangeNotifierProvider<SyncDispatcher>.value(value: syncDispatcher),
-        ],
-        child: MaterialApp(home: TouristHomeScreen(apiClient: apiClient, showMapTiles: false)),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.text('Registrar turista(s)'), findsOneWidget);
-      await tester.tap(find.text('Registrar turista(s)'));
-      await tester.pumpAndSettle();
-      expect(find.text('Hotel o alojamiento'), findsOneWidget);
-      await tester.ensureVisible(find.text('Guardar reserva'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Guardar reserva'));
+    testWidgets('valida campos obligatorios del formulario de reserva', (WidgetTester tester) async {
+      final apiClient = CuscosafeApiClient(handler: (method, uri, body) async => <String, dynamic>{'ok': true});
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ReservationRegistrationForm(
+        availableTours: const <Map<String, dynamic>>[{'id': 'grupo-a', 'name': 'Grupo A'}],
+        initialTourId: 'grupo-a', apiClient: apiClient, onSaved: (_) async {},
+      ))));
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Guardar reserva'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Guardar reserva'));
       await tester.pumpAndSettle();
       expect(find.text('Campo obligatorio'), findsWidgets);
+      expect(find.text('Punto de encuentro'), findsOneWidget);
     });
 
     testWidgets(
