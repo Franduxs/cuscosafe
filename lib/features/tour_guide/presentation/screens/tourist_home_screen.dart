@@ -70,10 +70,6 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
   ];
 
   late List<_TouristRosterOption> _roster;
-  List<Map<String, dynamic>> _availableTours = <Map<String, dynamic>>[
-    <String, dynamic>{'id': 'grupo-a', 'name': 'City Tour VR · Grupo A', 'groupLabel': 'Grupo A'},
-    <String, dynamic>{'id': 'grupo-b', 'name': 'City Tour VR · Grupo B', 'groupLabel': 'Grupo B'},
-  ];
   String? _activeReservationId;
   String? _activePassport;
   String? _activeTourType;
@@ -180,9 +176,6 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
       final List<dynamic> selectable = serverData['selectableTourists'] is List
           ? serverData['selectableTourists'] as List<dynamic>
           : const <dynamic>[];
-      final List<dynamic> tours = serverData['availableTours'] is List
-          ? serverData['availableTours'] as List<dynamic>
-          : const <dynamic>[];
       for (final dynamic raw in selectable) {
         if (raw is! Map) continue;
         final Map<String, dynamic> item = Map<String, dynamic>.from(raw);
@@ -249,12 +242,6 @@ class _TouristHomeScreenState extends State<TouristHomeScreen> {
 
       if (!mounted) return;
       setState(() {
-        if (tours.isNotEmpty) {
-          _availableTours = tours
-              .whereType<Map>()
-              .map((item) => Map<String, dynamic>.from(item))
-              .toList();
-        }
         _activeReservationId = touristMap['reservationId']?.toString();
         _activePassport = touristMap['passportNumber']?.toString();
         _activeTourType = touristMap['tourType']?.toString();

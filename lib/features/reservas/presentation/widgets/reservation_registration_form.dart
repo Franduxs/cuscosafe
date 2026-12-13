@@ -113,7 +113,7 @@ class _ReservationRegistrationFormState extends State<ReservationRegistrationFor
           SizedBox(width: double.infinity, child: FilledButton(onPressed: _sending ? null : _save, child: Text(_sending ? 'Guardando…' : 'Guardar reserva'))),
         ],
       ))),
-    ));
+    );
   }
 
   Widget _field(TextEditingController controller, String label, {int? max, int lines = 1, String? hint, String? Function(String?)? validator}) => Padding(
